@@ -1,0 +1,22 @@
+# Sanal ortam ve Python önbelleği
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# PyInstaller ve Inno Setup çıktıları
+build/
+dist/
+release/
+*.spec
+
+# Yerel kullanıcı verileri ve önbellek
+.cache/
+lumina_settings.json
+okuyucu_ayarlar.json
+.kapak_onbellek/
+
+# IDE ayarları
+.vscode/
+.idea/
