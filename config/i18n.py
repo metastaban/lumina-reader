@@ -99,6 +99,15 @@ TRANSLATIONS = {
         "reader.fullscreen_tooltip": "Fullscreen (F11)",
         "reader.exit_fullscreen_tooltip": "Exit Fullscreen (Esc / F11)",
         "reader.page_input_tooltip": "Type a page number and press Enter",
+        "reader.search_tooltip": "Search in Book (Ctrl+F)",
+        "reader.search_placeholder": "Search in book...",
+        "reader.search_no_result": "No results",
+        "reader.search_result_count": "{current} of {total}",
+        "reader.time_left": "~{mins}m left",
+        "reader.chapter_prefix": "Section:",
+        "reader.slider_tooltip": "Page {page} / {total}\n{chapter}",
+        "reader.nav_prev": "Previous Page",
+        "reader.nav_next": "Next Page",
 
         "tts.synthesizing": "Preparing voice...",
         "tts.reading_page": "Reading Page {page}",
@@ -120,8 +129,10 @@ TRANSLATIONS = {
         "drawer.empty.bookmarks": "No bookmarks added yet",
         "drawer.empty.notes": "No highlights or notes added yet",
         "drawer.bookmark_item": "🔖  Page {page}",
-        "drawer.page_note_header": "[Page {page} • Page Note]",
+        "drawer.page_note_header": "[Page {page} • Note]",
         "drawer.highlight_header": "[Page {page}]",
+        "drawer.note.edit": "Edit",
+        "drawer.note.delete": "Delete",
 
         "selection.listen": "Listen",
         "selection.copy": "Copy",
@@ -206,7 +217,7 @@ TRANSLATIONS = {
         "settings.sc.bm": "Toggle Page Bookmark",
         "settings.sc.copy": "Copy Selected Text",
         "settings.sc.zoom": "Zoom In / Out (5%)",
-        "settings.sc.search": "Search Library",
+        "settings.sc.search": "Search",
     },
     "tr": {
         "app.subtitle": "Kişisel Kütüphane",
@@ -299,6 +310,15 @@ TRANSLATIONS = {
         "reader.fullscreen_tooltip": "Tam Ekran (F11)",
         "reader.exit_fullscreen_tooltip": "Tam Ekrandan Çık (Esc / F11)",
         "reader.page_input_tooltip": "Sayfa numarası yazıp Enter'a basın",
+        "reader.search_tooltip": "Kitap İçinde Ara (Ctrl+F)",
+        "reader.search_placeholder": "Kitapta ara...",
+        "reader.search_no_result": "Bulunamadı",
+        "reader.search_result_count": "{current} / {total}",
+        "reader.time_left": "~{mins} dk kaldı",
+        "reader.chapter_prefix": "Bölüm:",
+        "reader.slider_tooltip": "Sayfa {page} / {total}\n{chapter}",
+        "reader.nav_prev": "Önceki Sayfa",
+        "reader.nav_next": "Sonraki Sayfa",
 
         "tts.synthesizing": "Ses hazırlanıyor...",
         "tts.reading_page": "Sayfa {page} okunuyor",
@@ -320,8 +340,10 @@ TRANSLATIONS = {
         "drawer.empty.bookmarks": "Henüz yer imi eklenmedi",
         "drawer.empty.notes": "Henüz vurgu veya not eklenmedi",
         "drawer.bookmark_item": "🔖  Sayfa {page}",
-        "drawer.page_note_header": "[Sayfa {page} • Sayfa Notu]",
+        "drawer.page_note_header": "[Sayfa {page} • Not]",
         "drawer.highlight_header": "[Sayfa {page}]",
+        "drawer.note.edit": "Düzenle",
+        "drawer.note.delete": "Sil",
 
         "selection.listen": "Sesli Oku",
         "selection.copy": "Kopyala",
@@ -406,7 +428,7 @@ TRANSLATIONS = {
         "settings.sc.bm": "Sayfaya Yer İmi Ekle / Kaldır",
         "settings.sc.copy": "Seçili Metni Kopyala",
         "settings.sc.zoom": "Yakınlaştır / Uzaklaştır (%5)",
-        "settings.sc.search": "Kütüphanede Ara",
+        "settings.sc.search": "Ara",
     }
 }
 

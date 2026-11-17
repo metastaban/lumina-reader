@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QIcon, QPixmap, QPainter, QPen, QColor, QCursor, QRadialGradient
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtCore import Qt, Signal, QByteArray, QTimer, QRectF, QPointF
+from PySide6.QtCore import Qt, Signal, QByteArray, QTimer, QRectF, QPointF, QEvent
 from config.settings import ICONS_DIR, READING_PRESETS, LOGO_PATH, HIGHLIGHT_COLORS
 from config.i18n import t
 from services.tts_service import TTS_VOICES
@@ -36,6 +36,8 @@ FALLBACK_SVGS = {
     "search": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
     "chevron-left": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>',
     "chevron-right": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>',
+    "chevron-up": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"/></svg>',
+    "chevron-down": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>',
     "list": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>',
     "sliders": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>',
     "columns": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/></svg>',
@@ -218,6 +220,232 @@ class BufferingView(QFrame):
         self.hide()
 
 
+class SearchOverlayBar(QFrame):
+    """Okuma ekranının sağ üst köşesinde açılan yüzen kitap içi arama çubuğu."""
+    query_changed = Signal(str)
+    next_clicked = Signal()
+    prev_clicked = Signal()
+    closed = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("SelectionToolbar")
+        self.hide()
+
+        shadow = QGraphicsDropShadowEffect(self)
+        shadow.setBlurRadius(26)
+        shadow.setOffset(0, 8)
+        shadow.setColor(QColor(0, 0, 0, 190))
+        self.setGraphicsEffect(shadow)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(12, 7, 10, 7)
+        layout.setSpacing(6)
+
+        lbl_ico = QLabel()
+        lbl_ico.setFixedSize(16, 16)
+        lbl_ico.setAlignment(Qt.AlignCenter)
+        lbl_ico.setPixmap(load_svg_icon("search", "#60A5FA", 15).pixmap(15, 15))
+
+        self.search_input = QLineEdit()
+        self.search_input.setPlaceholderText(t("reader.search_placeholder"))
+        self.search_input.setFixedWidth(190)
+        self.search_input.setStyleSheet("""
+            QLineEdit {
+                background-color: transparent;
+                color: #F8FAFC;
+                border: none;
+                font-size: 12.5px;
+                padding: 2px 4px;
+            }
+        """)
+        self.search_input.textChanged.connect(self.query_changed.emit)
+        self.search_input.installEventFilter(self)
+
+        self.lbl_count = QLabel("")
+        self.lbl_count.setMinimumWidth(58)
+        self.lbl_count.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.lbl_count.setStyleSheet("color: #94A3B8; font-size: 11.5px; font-weight: 600;")
+
+        sep = QFrame()
+        sep.setObjectName("TopBarSeparator")
+        sep.setFixedSize(1, 18)
+
+        self.btn_prev = QPushButton()
+        self.btn_prev.setIcon(load_svg_icon("chevron-up", "#E4E6EB", 14))
+        self.btn_prev.setObjectName("IconToolBtn")
+        self.btn_prev.setFixedSize(26, 26)
+        self.btn_prev.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_prev.clicked.connect(self.prev_clicked.emit)
+
+        self.btn_next = QPushButton()
+        self.btn_next.setIcon(load_svg_icon("chevron-down", "#E4E6EB", 14))
+        self.btn_next.setObjectName("IconToolBtn")
+        self.btn_next.setFixedSize(26, 26)
+        self.btn_next.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_next.clicked.connect(self.next_clicked.emit)
+
+        self.btn_close = QPushButton()
+        self.btn_close.setIcon(load_svg_icon("close", "#A1A1AA", 14))
+        self.btn_close.setObjectName("IconToolBtn")
+        self.btn_close.setFixedSize(26, 26)
+        self.btn_close.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_close.clicked.connect(self._handle_close)
+
+        layout.addWidget(lbl_ico)
+        layout.addWidget(self.search_input)
+        layout.addWidget(self.lbl_count)
+        layout.addWidget(sep)
+        layout.addWidget(self.btn_prev)
+        layout.addWidget(self.btn_next)
+        layout.addWidget(self.btn_close)
+
+    def eventFilter(self, watched, event):
+        if watched == self.search_input and event.type() == QEvent.KeyPress:
+            if event.key() == Qt.Key_Escape:
+                self._handle_close()
+                return True
+            if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+                if event.modifiers() & Qt.ShiftModifier:
+                    self.prev_clicked.emit()
+                else:
+                    self.next_clicked.emit()
+                return True
+        return super().eventFilter(watched, event)
+
+    def open_and_focus(self):
+        self.show()
+        self.raise_()
+        self.search_input.setFocus()
+        self.search_input.selectAll()
+
+    def _handle_close(self):
+        self.hide()
+        self.closed.emit()
+
+    def set_match_status(self, current_1based: int, total: int, has_query: bool):
+        if not has_query:
+            self.lbl_count.setText("")
+            self.btn_prev.setEnabled(False)
+            self.btn_next.setEnabled(False)
+            return
+
+        if total == 0:
+            self.lbl_count.setText(t("reader.search_no_result"))
+            self.lbl_count.setStyleSheet("color: #F87171; font-size: 11.5px; font-weight: 600;")
+            self.btn_prev.setEnabled(False)
+            self.btn_next.setEnabled(False)
+        else:
+            self.lbl_count.setText(t("reader.search_result_count", current=current_1based, total=total))
+            self.lbl_count.setStyleSheet("color: #93C5FD; font-size: 11.5px; font-weight: 600;")
+            self.btn_prev.setEnabled(True)
+            self.btn_next.setEnabled(True)
+
+    def retranslate_ui(self):
+        self.search_input.setPlaceholderText(t("reader.search_placeholder"))
+
+
+class AnnotationCard(QFrame):
+    """Yan çekmecedeki Notlar sekmesinde renk şeritli, düzenlenebilir ve silinebilir mini kart."""
+    jump_requested = Signal(int)
+    edit_requested = Signal(str, object)
+    delete_requested = Signal(str, object)
+
+    def __init__(self, page_0based: int, kind: str, obj: dict, parent=None):
+        super().__init__(parent)
+        self.page_0based = page_0based
+        self.kind = kind
+        self.obj = obj
+        self.setCursor(QCursor(Qt.PointingHandCursor))
+
+        accent = obj.get("color", "#FACC15") if kind == "highlight" else "#3B82F6"
+        self.setStyleSheet(f"""
+            AnnotationCard {{
+                background-color: #131620;
+                border: 1px solid rgba(255, 255, 255, 0.06);
+                border-left: 3px solid {accent};
+                border-radius: 8px;
+            }}
+            AnnotationCard:hover {{
+                background-color: #181C29;
+                border-color: rgba(255, 255, 255, 0.12);
+                border-left: 3px solid {accent};
+            }}
+        """)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 8, 8, 9)
+        layout.setSpacing(6)
+
+        # Üst satır: Sayfa etiketi + Düzenle / Sil butonları
+        top_row = QHBoxLayout()
+        top_row.setContentsMargins(0, 0, 0, 0)
+        top_row.setSpacing(4)
+
+        hdr_text = (
+            t("drawer.highlight_header", page=page_0based + 1)
+            if kind == "highlight"
+            else t("drawer.page_note_header", page=page_0based + 1)
+        )
+        lbl_page = QLabel(hdr_text)
+        lbl_page.setStyleSheet(f"color: {accent}; font-size: 11px; font-weight: 700;")
+        top_row.addWidget(lbl_page)
+        top_row.addStretch()
+
+        if kind == "highlight":
+            btn_edit = QPushButton()
+            btn_edit.setIcon(load_svg_icon("edit", "#94A3B8", 13))
+            btn_edit.setToolTip(t("drawer.note.edit"))
+            btn_edit.setObjectName("IconToolBtn")
+            btn_edit.setFixedSize(22, 22)
+            btn_edit.setCursor(QCursor(Qt.PointingHandCursor))
+            btn_edit.clicked.connect(lambda: self.edit_requested.emit(self.kind, self.obj))
+            top_row.addWidget(btn_edit)
+
+        btn_del = QPushButton()
+        btn_del.setIcon(load_svg_icon("trash", "#94A3B8", 13))
+        btn_del.setToolTip(t("drawer.note.delete"))
+        btn_del.setObjectName("IconToolBtn")
+        btn_del.setFixedSize(22, 22)
+        btn_del.setCursor(QCursor(Qt.PointingHandCursor))
+        btn_del.clicked.connect(lambda: self.delete_requested.emit(self.kind, self.obj))
+        top_row.addWidget(btn_del)
+
+        layout.addLayout(top_row)
+
+        if kind == "highlight":
+            snippet = obj.get("text", "").replace("\n", " ").strip()
+            if len(snippet) > 120:
+                snippet = snippet[:117] + "..."
+            lbl_quote = QLabel(f"“{snippet}”")
+            lbl_quote.setWordWrap(True)
+            lbl_quote.setStyleSheet("color: #CBD5E1; font-size: 12px; font-style: italic;")
+            layout.addWidget(lbl_quote)
+
+            note_txt = (obj.get("note") or "").strip()
+            if note_txt:
+                lbl_note = QLabel(note_txt)
+                lbl_note.setWordWrap(True)
+                lbl_note.setStyleSheet(
+                    "background-color: rgba(255, 255, 255, 0.04); "
+                    "color: #F8FAFC; "
+                    "border-radius: 5px; "
+                    "padding: 5px 7px; "
+                    "font-size: 12px;"
+                )
+                layout.addWidget(lbl_note)
+        else:
+            lbl_note = QLabel((obj.get("text") or "").strip())
+            lbl_note.setWordWrap(True)
+            lbl_note.setStyleSheet("color: #F1F5F9; font-size: 12.5px;")
+            layout.addWidget(lbl_note)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.jump_requested.emit(self.page_0based)
+        super().mousePressEvent(event)
+
+
 class TtsPlayerBar(QFrame):
     """Okuma ekranının altında açılan modern sesli okuma kontrol çubuğu."""
     play_pause_clicked = Signal()
@@ -281,7 +509,6 @@ class TtsPlayerBar(QFrame):
         status_col.addWidget(self.lbl_status)
         status_col.addWidget(self.progress)
 
-        # Ses Seçici
         self.voice_combo = QComboBox()
         self.voice_combo.setObjectName("SortCombo")
         self.voice_combo.setFixedWidth(172)
@@ -294,7 +521,6 @@ class TtsPlayerBar(QFrame):
             lambda: self.voice_changed.emit(self.voice_combo.currentData())
         )
 
-        # Hız Seçici
         self.speed_combo = QComboBox()
         self.speed_combo.setObjectName("SortCombo")
         self.speed_combo.setFixedWidth(82)
@@ -471,7 +697,6 @@ class AddLibraryDialog(QDialog):
         self.seg_mode.set_value(self.mode)
         self.seg_mode.changed.connect(self._on_mode_changed)
 
-        # --- PANEL A: ALT KLASÖRLERİ AYRI KÜTÜPHANELER YAP ---
         self.subfolders_panel = QFrame()
         self.subfolders_panel.setStyleSheet(
             "background-color: #090A0F; border: 1px solid rgba(255,255,255,0.06); border-radius: 10px;"
@@ -505,7 +730,6 @@ class AddLibraryDialog(QDialog):
         self.chk_include_root.setStyleSheet(MODERN_CHECKBOX_QSS + "QCheckBox { padding-top: 4px; }")
         sp_layout.addWidget(self.chk_include_root)
 
-        # --- PANEL B: TEK KÜTÜPHANE OLARAK EKLE ---
         self.single_panel = QWidget()
         sg_layout = QVBoxLayout(self.single_panel)
         sg_layout.setContentsMargins(0, 0, 0, 0)
@@ -525,7 +749,6 @@ class AddLibraryDialog(QDialog):
         sg_layout.addWidget(self.name_input)
         sg_layout.addWidget(self.chk_subfolders)
 
-        # Butonlar
         btn_row = QHBoxLayout()
         btn_row.setSpacing(8)
         btn_row.addStretch()

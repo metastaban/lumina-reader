@@ -467,7 +467,7 @@ class LuminaApp(QMainWindow):
 
     def _bind_shortcuts(self):
         QShortcut(QKeySequence(Qt.Key_F11), self, self._toggle_fullscreen)
-        QShortcut(QKeySequence(Qt.Key_Escape), self, self._exit_fullscreen)
+        QShortcut(QKeySequence(Qt.Key_Escape), self, self._handle_escape)
         QShortcut(QKeySequence(Qt.Key_Right), self, self.reader_view.next_page)
         QShortcut(QKeySequence(Qt.Key_Left), self, self.reader_view.prev_page)
         QShortcut(QKeySequence(Qt.Key_Space), self, self.reader_view.next_page)
@@ -487,8 +487,18 @@ class LuminaApp(QMainWindow):
         self.settings_view.retranslate_ui()
 
     def _focus_search(self):
-        if self.stack.currentWidget() == self.library_view:
+        current = self.stack.currentWidget()
+        if current == self.library_view:
             self.library_view.search_input.setFocus()
+            self.library_view.search_input.selectAll()
+        elif current == self.reader_view:
+            self.reader_view.open_book_search()
+
+    def _handle_escape(self):
+        if self.stack.currentWidget() == self.reader_view:
+            if self.reader_view.close_book_search_if_open():
+                return
+        self._exit_fullscreen()
 
     def _open_settings(self):
         self.settings_view.refresh_values()

@@ -186,7 +186,6 @@ class LibraryView(QWidget):
         self.active_worker = None
         self.all_books = []
         self.cards = []
-        # [(header_widget_or_None, grid_layout, cards_in_section, visible_cards_in_section), ...]
         self.sections = []
         self.current_filter = "all"
         self.lib_nav_items = {}
@@ -419,7 +418,7 @@ class LibraryView(QWidget):
         c_layout.setSpacing(20)
 
         top_bar = QHBoxLayout()
-        top_bar.setSpacing(12)
+        top_bar.setSpacing(10)
 
         title_col = QVBoxLayout()
         title_col.setSpacing(2)
@@ -432,7 +431,7 @@ class LibraryView(QWidget):
 
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText(t("library.search_placeholder"))
-        self.search_input.setFixedWidth(280)
+        self.search_input.setFixedWidth(260)
         self.search_input.setClearButtonEnabled(True)
         self.search_input.setObjectName("SearchInput")
         search_act = QAction(load_svg_icon("search", "#64748B", 14), "", self.search_input)
@@ -450,10 +449,20 @@ class LibraryView(QWidget):
             self.sort_combo.setCurrentIndex(sort_idx)
         self.sort_combo.currentIndexChanged.connect(self._on_sort_changed)
 
+        # Kütüphanelere Göre Gruplama Anahtarı ("Tüm Kütüphaneler" görünümünde aktif olur)
+        self.btn_group_libs = QPushButton()
+        self.btn_group_libs.setCheckable(True)
+        self.btn_group_libs.setChecked(self.settings.get("group_by_library", True))
+        self.btn_group_libs.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_group_libs.toggled.connect(self._on_group_libs_toggled)
+        self.btn_group_libs.hide()
+        self._sync_group_btn_ui()
+
         top_bar.addLayout(title_col)
         top_bar.addStretch()
         top_bar.addWidget(self.search_input, 0, Qt.AlignVCenter)
         top_bar.addWidget(self.sort_combo, 0, Qt.AlignVCenter)
+        top_bar.addWidget(self.btn_group_libs, 0, Qt.AlignVCenter)
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -568,7 +577,6 @@ class LibraryView(QWidget):
         es_layout.addSpacing(8)
         es_layout.addWidget(self.btn_es, 0, Qt.AlignCenter)
 
-        # Kütüphane bölümlerini (tek veya çoklu kütüphane ızgaralarını) taşıyan kapsayıcı
         self.sections_container = QWidget()
         self.sections_container.setStyleSheet("background: transparent;")
         self.sections_layout = QVBoxLayout(self.sections_container)
@@ -588,6 +596,42 @@ class LibraryView(QWidget):
 
         root.addWidget(sidebar)
         root.addWidget(content, 1)
+
+    def _sync_group_btn_ui(self):
+        checked = self.btn_group_libs.isChecked()
+        is_tr = (Translator.get_language() == "tr")
+        label = "Grupla" if is_tr else "Group"
+        tip = "Kitapları kütüphanelere göre grupla" if is_tr else "Group books by library"
+        self.btn_group_libs.setText(f" {label}")
+        self.btn_group_libs.setToolTip(tip)
+        self.btn_group_libs.setIcon(load_svg_icon("layers", "#60A5FA" if checked else "#94A3B8", 14))
+        self.btn_group_libs.setStyleSheet("""
+            QPushButton {
+                background-color: #12141C;
+                color: #94A3B8;
+                border: 1px solid rgba(255, 255, 255, 0.06);
+                border-top: 1px solid rgba(255, 255, 255, 0.09);
+                border-radius: 8px;
+                padding: 7px 12px;
+                font-size: 12.5px;
+                font-weight: 500;
+            }
+            QPushButton:hover {
+                background-color: #161922;
+                color: #E4E6EB;
+            }
+            QPushButton:checked {
+                background-color: rgba(59, 130, 246, 0.14);
+                color: #93C5FD;
+                border: 1px solid rgba(59, 130, 246, 0.32);
+                font-weight: 600;
+            }
+        """)
+
+    def _on_group_libs_toggled(self, checked: bool):
+        self.settings.set("group_by_library", checked)
+        self._sync_group_btn_ui()
+        self._load_active_library_catalog()
 
     def _on_libs_section_toggled(self, expanded: bool):
         self.libs_body.setVisible(expanded)
@@ -614,6 +658,7 @@ class LibraryView(QWidget):
         self.sort_combo.setItemText(0, t("library.sort.recent"))
         self.sort_combo.setItemText(1, t("library.sort.title"))
         self.sort_combo.setItemText(2, t("library.sort.progress"))
+        self._sync_group_btn_ui()
 
         self.lbl_hero_tag.setText(t("library.hero.tag"))
         self.btn_hero_resume.setText(t("library.hero.resume"))
@@ -907,8 +952,16 @@ class LibraryView(QWidget):
         libs = self.settings.get_libraries()
         self.all_books = self.settings.get_books_for_library(active_id)
 
-        # "Tüm Kütüphaneler" seçiliyse ve birden fazla kütüphane varsa kütüphane bazlı grupla
-        if active_id == "all" and len(libs) > 1:
+        is_multi_all = (active_id == "all" and len(libs) > 1)
+        group_enabled = self.settings.get("group_by_library", True)
+
+        self.btn_group_libs.setVisible(is_multi_all)
+        self.btn_group_libs.blockSignals(True)
+        self.btn_group_libs.setChecked(group_enabled)
+        self.btn_group_libs.blockSignals(False)
+        self._sync_group_btn_ui()
+
+        if is_multi_all and group_enabled:
             for lib in libs:
                 lib_books = lib.get("books", [])
                 if lib_books:
