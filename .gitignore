@@ -20,3 +20,6 @@ okuyucu_ayarlar.json
 # IDE ayarları
 .vscode/
 .idea/
+
+# codebase
+lumina_codebase.txt

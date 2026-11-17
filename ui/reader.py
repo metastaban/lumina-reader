@@ -22,7 +22,7 @@ from workers.tts_worker import TtsSynthesizeWorker
 
 
 class PageSheetLabel(QLabel):
-    """Yalnızca tıklayıp sürükleyerek (drag) veya çift tıklayarak metin seçimi ve canlı TTS kelime vurgusu yapan sayfa yüzeyi."""
+    """Yalnızca tıklayıp sürükleyerek veya çift tıklayarak metin seçimi ve canlı TTS kelime vurgusu yapan sayfa yüzeyi."""
     text_selected = Signal(object, int, list, str, QPoint)
     selection_cleared = Signal()
     pan_started = Signal(QPoint)
@@ -53,9 +53,9 @@ class PageSheetLabel(QLabel):
         self.selected_text = ""
 
         shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(28)
-        shadow.setOffset(0, 8)
-        shadow.setColor(QColor(0, 0, 0, 110))
+        shadow.setBlurRadius(36)
+        shadow.setOffset(0, 10)
+        shadow.setColor(QColor(0, 0, 0, 150))
         self.setGraphicsEffect(shadow)
 
     def set_page_data(self, pixmap: QPixmap, page_num: int, zoom: float,
@@ -277,7 +277,7 @@ class PageSheetLabel(QLabel):
                 bx = last_r[2] * self.zoom + 2
                 by = last_r[1] * self.zoom - 4
                 painter.setBrush(QBrush(base_color))
-                painter.setPen(QPen(QColor("#111319"), 1.2))
+                painter.setPen(QPen(QColor("#090A0F"), 1.2))
                 painter.drawEllipse(QRectF(bx, by, 9, 9))
 
         # 2. Canlı Sesli Okuma (TTS) Kelime Vurgusu
@@ -404,7 +404,6 @@ class ReaderView(QWidget):
         self.is_fullscreen = False
         self._active_selection = None
 
-        # --- TTS OYNATICI DURUMU ---
         self.audio_output = QAudioOutput(self)
         self.audio_output.setVolume(1.0)
         self.media_player = QMediaPlayer(self)
@@ -417,9 +416,9 @@ class ReaderView(QWidget):
         self.tts_request_id = 0
         self.tts_reading_page = 0
         self.tts_is_selection = False
-        self.tts_mapped_cues = []     # [{"start_ms": int, "end_ms": int, "rects": list}, ...]
+        self.tts_mapped_cues = []
         self.tts_last_cue_idx = -1
-        self.tts_prefetch_cache = {}  # (path, page_num, voice, speed) -> (mp3_path, timings, word_entries)
+        self.tts_prefetch_cache = {}
 
         self._build_ui()
         self._apply_reading_surface()
@@ -431,10 +430,10 @@ class ReaderView(QWidget):
 
         self.top_bar = QFrame()
         self.top_bar.setObjectName("ReaderTopBar")
-        self.top_bar.setFixedHeight(54)
+        self.top_bar.setFixedHeight(56)
         tb = QHBoxLayout(self.top_bar)
-        tb.setContentsMargins(16, 0, 16, 0)
-        tb.setSpacing(10)
+        tb.setContentsMargins(18, 0, 18, 0)
+        tb.setSpacing(12)
 
         self.btn_back = QPushButton(f" {t('reader.back')}")
         self.btn_back.setIcon(load_svg_icon("chevron-left", "#E4E6EB", 16))
@@ -444,7 +443,7 @@ class ReaderView(QWidget):
 
         sep_left = QFrame()
         sep_left.setObjectName("TopBarSeparator")
-        sep_left.setFixedSize(1, 22)
+        sep_left.setFixedSize(1, 24)
 
         self.btn_toc = QPushButton()
         self.btn_toc.setIcon(load_svg_icon("list", "#E4E6EB", 17))
@@ -457,7 +456,7 @@ class ReaderView(QWidget):
         self.lbl_book_title = QLabel("")
         self.lbl_book_title.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         self.lbl_book_title.setMinimumWidth(80)
-        self.lbl_book_title.setStyleSheet("font-size: 13.5px; font-weight: 600; color: #F4F4F5;")
+        self.lbl_book_title.setStyleSheet("font-size: 14px; font-weight: 600; color: #F8FAFC;")
 
         self.btn_bookmark = QPushButton()
         self.btn_bookmark.setIcon(load_svg_icon("bookmark", "#A1A1AA", 17))
@@ -473,8 +472,16 @@ class ReaderView(QWidget):
         self.btn_fav.clicked.connect(self._toggle_current_favorite)
 
         self.lbl_progress_pill = QLabel("%0")
-        self.lbl_progress_pill.setObjectName("ReaderProgressPill")
         self.lbl_progress_pill.setAlignment(Qt.AlignCenter)
+        self.lbl_progress_pill.setStyleSheet(
+            "background-color: rgba(59, 130, 246, 0.12); "
+            "color: #60A5FA; "
+            "border: 1px solid rgba(59, 130, 246, 0.25); "
+            "border-radius: 12px; "
+            "padding: 3px 12px; "
+            "font-size: 11.5px; "
+            "font-weight: 600;"
+        )
 
         tool_cluster = QFrame()
         tool_cluster.setObjectName("TopBarToolCluster")
@@ -526,12 +533,12 @@ class ReaderView(QWidget):
         tb.addWidget(self.btn_back)
         tb.addWidget(sep_left)
         tb.addWidget(self.btn_toc)
-        tb.addSpacing(2)
+        tb.addSpacing(4)
         tb.addWidget(self.lbl_book_title, 1)
         tb.addWidget(self.btn_bookmark)
         tb.addWidget(self.btn_fav)
         tb.addWidget(self.lbl_progress_pill)
-        tb.addSpacing(6)
+        tb.addSpacing(8)
         tb.addWidget(tool_cluster)
 
         body = QHBoxLayout()
@@ -582,8 +589,8 @@ class ReaderView(QWidget):
 
         self.page_stage = QWidget()
         stage_layout = QHBoxLayout(self.page_stage)
-        stage_layout.setContentsMargins(20, 12, 20, 12)
-        stage_layout.setSpacing(14)
+        stage_layout.setContentsMargins(20, 20, 20, 20)
+        stage_layout.setSpacing(20)
         stage_layout.setAlignment(Qt.AlignCenter)
 
         self.lbl_left_page = self._create_sheet_label()
@@ -602,18 +609,37 @@ class ReaderView(QWidget):
         self.selection_toolbar.highlight_clicked.connect(self._highlight_active_selection)
         self.selection_toolbar.note_clicked.connect(self._add_note_to_active_selection)
 
+        btn_fs_qss = """
+            QPushButton {
+                background-color: rgba(14, 16, 23, 0.85);
+                border: 1px solid rgba(255, 255, 255, 0.12);
+                border-radius: 12px;
+            }
+            QPushButton:hover {
+                background-color: rgba(37, 99, 235, 0.90);
+                border: 1px solid rgba(96, 165, 250, 0.60);
+            }
+        """
         self.btn_exit_fs = QPushButton(self.canvas_wrapper)
-        self.btn_exit_fs.setObjectName("FullscreenExitBtn")
         self.btn_exit_fs.setIcon(load_svg_icon("minimize", "#F4F4F5", 17))
-        self.btn_exit_fs.setFixedSize(36, 36)
+        self.btn_exit_fs.setFixedSize(40, 40)
+        self.btn_exit_fs.setStyleSheet(btn_fs_qss)
         self.btn_exit_fs.setToolTip(t("reader.exit_fullscreen_tooltip"))
         self.btn_exit_fs.setCursor(QCursor(Qt.PointingHandCursor))
         self.btn_exit_fs.clicked.connect(self.toggle_fullscreen.emit)
         self.btn_exit_fs.hide()
 
         self.lbl_fs_status = QLabel("%0  •  1 / 1", self.canvas_wrapper)
-        self.lbl_fs_status.setObjectName("FullscreenStatusPill")
         self.lbl_fs_status.setAlignment(Qt.AlignCenter)
+        self.lbl_fs_status.setStyleSheet("""
+            background-color: rgba(14, 16, 23, 0.85);
+            color: #F8FAFC;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 14px;
+            padding: 7px 14px;
+            font-size: 12.5px;
+            font-weight: 600;
+        """)
         self.lbl_fs_status.hide()
 
         body.addWidget(self.toc_drawer)
@@ -631,10 +657,10 @@ class ReaderView(QWidget):
         # --- ALT SAYFA ÇUBUĞU ---
         self.bottom_bar_wrap = QFrame()
         self.bottom_bar_wrap.setObjectName("ReaderBottomBar")
-        self.bottom_bar_wrap.setFixedHeight(48)
+        self.bottom_bar_wrap.setFixedHeight(50)
         bb = QHBoxLayout(self.bottom_bar_wrap)
-        bb.setContentsMargins(20, 0, 20, 0)
-        bb.setSpacing(12)
+        bb.setContentsMargins(22, 0, 22, 0)
+        bb.setSpacing(14)
 
         btn_prev = QPushButton()
         btn_prev.setIcon(load_svg_icon("chevron-left", "#E4E6EB", 16))
@@ -645,22 +671,60 @@ class ReaderView(QWidget):
         self.page_slider = QSlider(Qt.Horizontal)
         self.page_slider.setMinimum(1)
         self.page_slider.setCursor(QCursor(Qt.PointingHandCursor))
-        self.page_slider.setObjectName("PageSlider")
+        self.page_slider.setStyleSheet("""
+            QSlider::groove:horizontal {
+                height: 4px;
+                background: rgba(255, 255, 255, 0.08);
+                border-radius: 2px;
+            }
+            QSlider::sub-page:horizontal {
+                background: #3B82F6;
+                border-radius: 2px;
+            }
+            QSlider::handle:horizontal {
+                background: #F8FAFC;
+                border: 1px solid rgba(0,0,0,0.1);
+                width: 14px;
+                height: 14px;
+                margin: -5px 0;
+                border-radius: 7px;
+            }
+            QSlider::handle:horizontal:hover {
+                background: #60A5FA;
+                width: 16px;
+                height: 16px;
+                margin: -6px 0;
+                border-radius: 8px;
+            }
+        """)
         self.page_slider.valueChanged.connect(self._on_slider_moved)
         self.page_slider.sliderReleased.connect(self._on_slider_released)
 
         self.page_validator = QIntValidator(1, 1, self)
         self.page_input = QLineEdit("1")
-        self.page_input.setObjectName("PageJumpInput")
-        self.page_input.setFixedWidth(54)
+        self.page_input.setFixedWidth(56)
         self.page_input.setAlignment(Qt.AlignCenter)
         self.page_input.setValidator(self.page_validator)
         self.page_input.setToolTip(t("reader.page_input_tooltip"))
+        self.page_input.setStyleSheet("""
+            QLineEdit {
+                background-color: #141824;
+                color: #F8FAFC;
+                border: 1px solid rgba(255, 255, 255, 0.08);
+                border-radius: 6px;
+                padding: 4px 6px;
+                font-size: 13px;
+                font-weight: 600;
+            }
+            QLineEdit:focus {
+                border: 1px solid #3B82F6;
+            }
+        """)
         self.page_input.returnPressed.connect(self._on_page_input_submitted)
 
         self.lbl_total_pages = QLabel("/ 1")
         self.lbl_total_pages.setMinimumWidth(48)
-        self.lbl_total_pages.setStyleSheet("color: #A1A1AA; font-size: 12.5px; font-weight: 600;")
+        self.lbl_total_pages.setStyleSheet("color: #94A3B8; font-size: 12.5px; font-weight: 600;")
 
         btn_next = QPushButton()
         btn_next.setIcon(load_svg_icon("chevron-right", "#E4E6EB", 16))
@@ -753,7 +817,6 @@ class ReaderView(QWidget):
         voice = self.settings.get("tts_voice", "tr-TR-EmelNeural")
         speed = float(self.settings.get("tts_speed", 1.0))
 
-        # Ön-yükleme önbelleğinde varsa anında başlat
         cache_key = (self.current_path, page_num, voice, speed)
         if not filter_rects and cache_key in self.tts_prefetch_cache:
             mp3_path, timings, word_entries = self.tts_prefetch_cache.pop(cache_key)
@@ -793,7 +856,6 @@ class ReaderView(QWidget):
         self.media_player.setSource(QUrl.fromLocalFile(mp3_path))
         self.media_player.play()
 
-        # Tam sayfa okunuyorsa bir sonraki sayfayı arka planda önceden hazırla
         if not is_sel and self.settings.get("tts_auto_next", True):
             self._prefetch_next_page(page_num + 1)
 
@@ -821,7 +883,6 @@ class ReaderView(QWidget):
 
     @staticmethod
     def _map_timings_to_words(timings: list, word_entries: list) -> list:
-        """TTS zaman damgalarını sayfadaki kelime koordinatlarıyla sırayla eşleştirir."""
         cues = []
         w_idx = 0
         n_words = len(word_entries)
@@ -832,7 +893,6 @@ class ReaderView(QWidget):
                 continue
 
             matched_rects = []
-            # İleriye doğru en fazla 6 kelimelik pencerede eşleşme ara
             for offset in range(6):
                 if w_idx + offset >= n_words:
                     break
@@ -857,7 +917,6 @@ class ReaderView(QWidget):
         if not self.settings.get("tts_word_highlight", True) or not self.tts_mapped_cues:
             return
 
-        # Aktif zamana denk gelen kelimeyi bul
         found_idx = -1
         for idx, cue in enumerate(self.tts_mapped_cues):
             if cue["start_ms"] <= pos_ms <= cue["end_ms"] + 140:
@@ -870,7 +929,6 @@ class ReaderView(QWidget):
             target_sheet = self._sheet_for_page(self.tts_reading_page)
             if target_sheet and rects:
                 target_sheet.set_tts_highlight(rects)
-                # Sayfa yakınlaştırılmışsa okunan satırı görünür alanda tut
                 zoom = target_sheet.zoom
                 r0 = rects[0]
                 pt = target_sheet.mapTo(self.page_stage, QPoint(int(r0[0] * zoom), int(r0[1] * zoom)))
@@ -888,17 +946,13 @@ class ReaderView(QWidget):
             return
 
         self._clear_tts_word_highlights()
-
-        # Yalnızca seçili metin okunduysa bitince dur
         if self.tts_is_selection:
             self.tts_bar.set_playing_state(False)
             return
 
-        # Otomatik sonraki sayfa açıksa sıradaki sayfaya geç
         if self.settings.get("tts_auto_next", True):
             next_p = self.tts_reading_page + 1
             if next_p < self.pdf_service.page_count:
-                # Eğer next_p şu an ekranda açık değilse (tek sayfa veya çift sayfa yaprağı bittiyse) sayfayı çevir
                 if self._sheet_for_page(next_p) is None:
                     self.jump_to_page(next_p)
                 self.start_tts_for_page(next_p)
@@ -981,7 +1035,7 @@ class ReaderView(QWidget):
         w = self.canvas_wrapper.width()
         h = self.canvas_wrapper.height()
         sb_w = self.canvas.verticalScrollBar().width() if self.canvas.verticalScrollBar().isVisible() else 0
-        right_margin = 18 + sb_w
+        right_margin = 16 + sb_w
 
         self.btn_exit_fs.move(max(12, w - right_margin - self.btn_exit_fs.width()), 16)
         self.btn_exit_fs.raise_()
@@ -989,7 +1043,7 @@ class ReaderView(QWidget):
         self.lbl_fs_status.adjustSize()
         self.lbl_fs_status.move(
             max(12, w - right_margin - self.lbl_fs_status.width()),
-            max(12, h - 16 - self.lbl_fs_status.height())
+            max(12, h - 20 - self.lbl_fs_status.height())
         )
         self.lbl_fs_status.raise_()
 
@@ -1359,11 +1413,11 @@ class ReaderView(QWidget):
     def _compute_zoom(self):
         pw, ph = self.pdf_service.get_page_size(self.current_page)
         vp = self.canvas.viewport().size()
-        avail_w = max(240, vp.width() - 44)
-        avail_h = max(200, vp.height() - 26)
+        avail_w = max(240, vp.width() - 50)
+        avail_h = max(200, vp.height() - 50)
 
         dual = self.settings.get("dual_page", False)
-        target_w = (avail_w - 14) / 2.0 if dual else avail_w
+        target_w = (avail_w - 20) / 2.0 if dual else avail_w
 
         mode = self.settings.get("fit_mode", "fit_width")
         if mode == "fit_width":

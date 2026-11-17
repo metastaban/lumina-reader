@@ -1,9 +1,15 @@
 import os
+import re
 import threading
 import fitz  # PyMuPDF
 
 
 class PdfService:
+    _INVALID_META_VALUES = {
+        "untitled", "unknown", "author", "admin", "user", "none", "null",
+        "document", "microsoft word", "writer", "calibre", "adobe", "pdf"
+    }
+
     def __init__(self):
         self.doc = None
         self.current_path = ""
@@ -50,17 +56,49 @@ class PdfService:
                 return []
             return self.doc.get_toc(simple=True)
 
-    @staticmethod
-    def extract_metadata(file_path):
+    @classmethod
+    def _is_valid_meta_text(cls, value: str) -> bool:
+        cleaned = (value or "").strip()
+        if len(cleaned) < 2:
+            return False
+        low = cleaned.lower()
+        if low in cls._INVALID_META_VALUES or low.startswith("microsoft word"):
+            return False
+        return True
+
+    @classmethod
+    def _parse_title_and_author(cls, meta: dict, file_path: str) -> tuple[str, str]:
+        file_stem = os.path.splitext(os.path.basename(file_path))[0].replace("_", " ")
+        file_stem = re.sub(r"\s+", " ", file_stem).strip()
+
+        raw_title = (meta.get("title") or "").strip()
+        if raw_title.lower().endswith(".pdf"):
+            raw_title = raw_title[:-4].strip()
+
+        raw_author = (meta.get("author") or "").strip()
+
+        title = raw_title if cls._is_valid_meta_text(raw_title) else file_stem
+        author = raw_author if cls._is_valid_meta_text(raw_author) else ""
+
+        # Yazar meta verisi yoksa "Yazar Adı - Kitap Adı" kalıbını otomatik ayrıştır
+        if not author:
+            parts = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
+            if len(parts) == 2:
+                cand_author, cand_title = parts[0].strip(), parts[1].strip()
+                if len(cand_author) >= 2 and len(cand_title) >= 2 and not cand_author.isdigit():
+                    author = cand_author
+                    title = cand_title
+
+        return title, author
+
+    @classmethod
+    def extract_metadata(cls, file_path):
         doc = fitz.open(file_path)
         meta = doc.metadata or {}
         total_pages = len(doc)
         doc.close()
 
-        raw_title = (meta.get("title") or "").strip()
-        fallback_title = os.path.splitext(os.path.basename(file_path))[0].replace("_", " ")
-        title = raw_title if len(raw_title) >= 2 else fallback_title
-        author = (meta.get("author") or "").strip()
+        title, author = cls._parse_title_and_author(meta, file_path)
 
         return {
             "file_path": file_path,

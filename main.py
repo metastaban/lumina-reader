@@ -29,51 +29,62 @@ def build_app_icon() -> QIcon:
     return icon
 
 
+# --- MODERN OBSIDIAN GLASS TASARIM SİSTEMİ ---
 GLOBAL_QSS = """
 QMainWindow, QWidget {
-    background-color: #0D0E12;
+    background-color: #090A0F;
     color: #E4E6EB;
-    font-family: 'Segoe UI', 'Inter', -apple-system, sans-serif;
+    font-family: 'Segoe UI Variable', 'Segoe UI', 'Inter', -apple-system, sans-serif;
 }
 
 QLabel {
     background-color: transparent;
 }
 
+/* --- DİYALOGLAR VE AÇILIR PENCERELER --- */
 QDialog#StyledDialog {
-    background-color: #161922;
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    background-color: #12141C;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+}
+QMessageBox {
+    background-color: #12141C;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+QMessageBox QLabel {
+    color: #F4F4F5;
+    font-size: 13px;
 }
 
-/* --- MODERN KÜTÜPHANE SIDEBAR --- */
+/* --- SOL MENÜ (SIDEBAR) --- */
 QFrame#LibrarySidebar {
-    background-color: #111319;
-    border-right: 1px solid rgba(255, 255, 255, 0.06);
+    background-color: #0E1017;
+    border-right: 1px solid rgba(255, 255, 255, 0.04);
 }
 QFrame#SidebarDivider {
-    background-color: rgba(255, 255, 255, 0.06);
+    background-color: rgba(255, 255, 255, 0.04);
 }
 QLabel#SidebarSectionLabel {
     color: #52525B;
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 700;
-    letter-spacing: 1.0px;
-    padding: 4px 6px 4px 6px;
+    letter-spacing: 0.8px;
+    padding: 4px 6px;
 }
 QFrame#SidebarNavItem {
     background-color: transparent;
-    border-radius: 9px;
+    border-radius: 8px;
     border: 1px solid transparent;
 }
 QFrame#SidebarNavItem:hover {
-    background-color: rgba(255, 255, 255, 0.04);
+    background-color: rgba(255, 255, 255, 0.03);
 }
 QFrame#SidebarNavItem[active="true"] {
-    background-color: rgba(37, 99, 235, 0.16);
-    border: 1px solid rgba(59, 130, 246, 0.28);
+    background-color: rgba(59, 130, 246, 0.12);
+    border: 1px solid rgba(59, 130, 246, 0.2);
 }
 QLabel#NavItemBadge {
-    background-color: rgba(255, 255, 255, 0.06);
+    background-color: rgba(255, 255, 255, 0.05);
     color: #A1A1AA;
     font-size: 11px;
     font-weight: 600;
@@ -82,69 +93,60 @@ QLabel#NavItemBadge {
     min-width: 18px;
 }
 QFrame#SidebarNavItem[active="true"] QLabel#NavItemBadge {
-    background-color: rgba(59, 130, 246, 0.25);
+    background-color: rgba(59, 130, 246, 0.2);
     color: #93C5FD;
 }
 QFrame#SidebarFolderCard {
-    background-color: #161922;
-    border: 1px solid rgba(255, 255, 255, 0.07);
-    border-radius: 12px;
+    background-color: #12141C;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-top: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 10px;
 }
 QPushButton#SettingsNavBtn {
-    background-color: rgba(255, 255, 255, 0.03);
+    background-color: rgba(255, 255, 255, 0.02);
     color: #A1A1AA;
-    border: 1px solid rgba(255, 255, 255, 0.06);
-    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.04);
+    border-radius: 8px;
     padding: 9px 12px;
     text-align: left;
     font-size: 13px;
     font-weight: 500;
 }
 QPushButton#SettingsNavBtn:hover {
-    background-color: rgba(255, 255, 255, 0.07);
+    background-color: rgba(255, 255, 255, 0.05);
     color: #F4F4F5;
 }
 
-/* --- AYARLAR SAYFASI --- */
-QFrame#SettingsCard {
-    background-color: #13151D;
-    border: 1px solid rgba(255, 255, 255, 0.07);
-    border-radius: 14px;
-}
-QLabel#SettingsSectionTitle {
-    color: #60A5FA;
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.6px;
-}
-
-/* --- BUTONLAR & GİRDİLER --- */
+/* --- BUTONLAR --- */
 QPushButton#PrimaryBtn {
     background-color: #2563EB;
     color: #FFFFFF;
     border: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.2);
     border-radius: 8px;
-    padding: 8px 14px;
-    font-size: 12.5px;
+    padding: 8px 16px;
+    font-size: 13px;
     font-weight: 600;
 }
 QPushButton#PrimaryBtn:hover {
     background-color: #3B82F6;
 }
 QPushButton#GhostBtn {
-    background-color: rgba(255, 255, 255, 0.04);
+    background-color: rgba(255, 255, 255, 0.03);
     color: #E4E6EB;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.06);
     border-radius: 8px;
-    padding: 6px 12px;
+    padding: 7px 14px;
     font-size: 12.5px;
     font-weight: 500;
 }
 QPushButton#GhostBtn:hover {
-    background-color: rgba(255, 255, 255, 0.09);
+    background-color: rgba(255, 255, 255, 0.07);
 }
 QPushButton#GhostBtn:disabled {
     color: #52525B;
+    background-color: transparent;
+    border-color: rgba(255, 255, 255, 0.03);
 }
 QPushButton#IconToolBtn {
     background-color: transparent;
@@ -153,114 +155,65 @@ QPushButton#IconToolBtn {
     padding: 6px 8px;
 }
 QPushButton#IconToolBtn:hover {
-    background-color: rgba(255, 255, 255, 0.07);
+    background-color: rgba(255, 255, 255, 0.05);
 }
 QPushButton#IconToolBtn:checked {
-    background-color: rgba(59, 130, 246, 0.2);
-    border: 1px solid rgba(59, 130, 246, 0.45);
-}
-QPushButton#CardFavBtn {
-    background-color: rgba(13, 14, 18, 0.72);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 13px;
-    padding: 0px;
-}
-QPushButton#CardFavBtn:hover {
-    background-color: rgba(24, 27, 36, 0.96);
-    border: 1px solid rgba(251, 191, 36, 0.65);
+    background-color: rgba(59, 130, 246, 0.15);
+    border: 1px solid rgba(59, 130, 246, 0.3);
 }
 
-/* --- YÜZEN SEÇİM ÇUBUĞU & TAM EKRAN GÖSTERGELERİ --- */
-QFrame#SelectionToolbar {
-    background-color: #181B24;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 11px;
-}
-QPushButton#FullscreenExitBtn {
-    background-color: rgba(17, 19, 25, 0.78);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 10px;
-    padding: 0px;
-}
-QPushButton#FullscreenExitBtn:hover {
-    background-color: rgba(37, 99, 235, 0.88);
-    border: 1px solid rgba(96, 165, 250, 0.65);
-}
-QLabel#FullscreenStatusPill {
-    background-color: rgba(17, 19, 25, 0.78);
-    color: #E4E6EB;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 10px;
-    padding: 6px 13px;
-    font-size: 12px;
-    font-weight: 600;
-}
-
-QLineEdit#SearchInput, QComboBox#SortCombo {
-    background-color: #161820;
+/* --- GİRDİLER (INPUT & COMBOBOX) --- */
+QLineEdit#SearchInput, QComboBox#SortCombo, QLineEdit#LibMiniSearch {
+    background-color: #12141C;
     color: #F4F4F5;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-top: 1px solid rgba(255, 255, 255, 0.09);
     border-radius: 8px;
-    padding: 7px 12px;
+    padding: 7px 14px;
     font-size: 12.5px;
 }
-QLineEdit#SearchInput:focus, QComboBox#SortCombo:focus {
+QLineEdit#SearchInput:focus, QComboBox#SortCombo:focus, QLineEdit#LibMiniSearch:focus {
     border: 1px solid #3B82F6;
-}
-QLineEdit#PageJumpInput {
-    background-color: #181B23;
-    color: #F4F4F5;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 6px;
-    padding: 4px 6px;
-    font-size: 12.5px;
-    font-weight: 600;
-}
-QLineEdit#PageJumpInput:focus {
-    border: 1px solid #3B82F6;
-    background-color: #1E222D;
+    background-color: #161922;
 }
 QComboBox::drop-down {
     border: none;
-    width: 24px;
+    width: 28px;
+}
+QComboBox QAbstractItemView {
+    background-color: #161922;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 6px;
+    outline: none;
 }
 
-/* --- VİTRİN, BUFFERING & KİTAP KARTLARI --- */
+/* --- KİTAP KARTLARI & VİTRİN --- */
 QFrame#HeroContinueCard {
-    background-color: #151821;
-    border: 1px solid rgba(59, 130, 246, 0.25);
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #131724, stop:1 #0E1017);
+    border: 1px solid rgba(59, 130, 246, 0.2);
+    border-top: 1px solid rgba(59, 130, 246, 0.4);
     border-radius: 14px;
 }
-QFrame#BufferingCard {
+QFrame#BufferingCard, QFrame#EmptyState {
     background-color: #12141C;
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.04);
     border-radius: 14px;
 }
 QFrame#EmptyState {
-    background-color: #13151C;
     border: 1px dashed rgba(255, 255, 255, 0.1);
-    border-radius: 14px;
 }
 QFrame#BookCard {
-    background-color: #14161E;
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    background-color: transparent;
+    border: 1px solid transparent;
     border-radius: 12px;
 }
 QFrame#BookCard:hover {
-    background-color: #1A1D28;
-    border: 1px solid rgba(59, 130, 246, 0.55);
-}
-QFrame#CoverContainer {
-    background-color: #0E1015;
-    border-radius: 7px;
-}
-QLabel#CardTitle {
-    color: #F4F4F5;
-    font-size: 12.5px;
-    font-weight: 600;
+    background-color: #141722;
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-top: 1px solid rgba(255, 255, 255, 0.09);
 }
 QProgressBar#CardProgress {
-    background-color: rgba(255, 255, 255, 0.08);
+    background-color: rgba(255, 255, 255, 0.06);
     border: none;
     border-radius: 2px;
 }
@@ -269,53 +222,46 @@ QProgressBar#CardProgress::chunk {
     border-radius: 2px;
 }
 
-/* --- MODERN OKUYUCU TOP-BAR & SEKMELİ ÇEKMECE --- */
+/* --- OKUYUCU EKRANI ÇUBUKLARI --- */
+QFrame#ReaderTopBar, QFrame#ReaderBottomBar {
+    background-color: #0B0D14;
+}
 QFrame#ReaderTopBar {
-    background-color: #111319;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+QFrame#ReaderBottomBar {
+    border-top: 1px solid rgba(255, 255, 255, 0.04);
 }
 QFrame#TopBarSeparator {
-    background-color: rgba(255, 255, 255, 0.09);
-}
-QLabel#ReaderProgressPill {
-    background-color: rgba(59, 130, 246, 0.14);
-    color: #60A5FA;
-    border: 1px solid rgba(59, 130, 246, 0.25);
-    border-radius: 10px;
-    font-size: 11.5px;
-    font-weight: 600;
-    padding: 2px 10px;
+    background-color: rgba(255, 255, 255, 0.06);
 }
 QFrame#TopBarToolCluster {
-    background-color: #181B23;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 9px;
+    background-color: #141722;
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-radius: 10px;
 }
 QPushButton#ClusterBtn {
     background-color: transparent;
     color: #E4E6EB;
     border: none;
-    border-radius: 6px;
-    padding: 5px 10px;
+    border-radius: 7px;
+    padding: 5px 12px;
     font-size: 12px;
     font-weight: 500;
 }
 QPushButton#ClusterBtn:hover {
-    background-color: rgba(255, 255, 255, 0.07);
+    background-color: rgba(255, 255, 255, 0.05);
 }
 QPushButton#ClusterBtn:checked {
-    background-color: rgba(37, 99, 235, 0.25);
+    background-color: rgba(37, 99, 235, 0.15);
     color: #93C5FD;
     font-weight: 600;
 }
 
-QFrame#ReaderBottomBar {
-    background-color: #111319;
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
-}
+/* --- YAN ÇEKMECE (TOC) VE SEKMELER --- */
 QFrame#TocDrawer {
-    background-color: #111319;
-    border-right: 1px solid rgba(255, 255, 255, 0.06);
+    background-color: #0E1017;
+    border-right: 1px solid rgba(255, 255, 255, 0.04);
 }
 QTabWidget#DrawerTabs::pane {
     border: none;
@@ -324,56 +270,57 @@ QTabWidget#DrawerTabs::pane {
 QTabBar::tab {
     background: transparent;
     color: #71717A;
-    padding: 8px 10px;
+    padding: 10px 12px;
     font-size: 12px;
     font-weight: 600;
     border-bottom: 2px solid transparent;
 }
 QTabBar::tab:selected {
-    color: #60A5FA;
+    color: #E4E6EB;
     border-bottom: 2px solid #3B82F6;
 }
 QTreeWidget#TocTree, QListWidget#DrawerList {
     background: transparent;
     border: none;
     color: #D4D4D8;
-    font-size: 12.5px;
+    font-size: 13px;
 }
 QTreeWidget#TocTree::item, QListWidget#DrawerList::item {
-    padding: 7px 6px;
+    padding: 8px 10px;
     border-radius: 6px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
 }
 QTreeWidget#TocTree::item:hover, QListWidget#DrawerList::item:hover {
-    background-color: rgba(255, 255, 255, 0.06);
+    background-color: rgba(255, 255, 255, 0.04);
 }
 QTreeWidget#TocTree::item:selected, QListWidget#DrawerList::item:selected {
-    background-color: rgba(59, 130, 246, 0.2);
+    background-color: rgba(59, 130, 246, 0.12);
     color: #60A5FA;
 }
 
-QFrame#AppearancePopover {
-    background-color: #181B24;
-    border: 1px solid rgba(255, 255, 255, 0.12);
+/* --- YÜZEN MENÜLER (POPOVER & TOOLBAR) --- */
+QFrame#AppearancePopover, QFrame#SelectionToolbar {
+    background-color: rgba(18, 20, 28, 0.95);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-top: 1px solid rgba(255, 255, 255, 0.15);
     border-radius: 14px;
 }
 QLabel#PopoverSectionTitle {
     color: #71717A;
-    font-size: 10.5px;
+    font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.8px;
 }
 QFrame#SegmentedControl {
-    background-color: #101218;
+    background-color: #090A0F;
     border-radius: 8px;
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.04);
 }
 QPushButton#SegmentBtn {
     background-color: transparent;
     color: #A1A1AA;
     border: none;
     border-radius: 6px;
-    padding: 6px 10px;
+    padding: 6px 12px;
     font-size: 12px;
     font-weight: 600;
 }
@@ -382,104 +329,99 @@ QPushButton#SegmentBtn:checked {
     color: #FFFFFF;
 }
 
-QSlider#PageSlider::groove:horizontal {
-    height: 4px;
-    background: rgba(255, 255, 255, 0.1);
-    border-radius: 2px;
-}
-QSlider#PageSlider::sub-page:horizontal {
-    background: #3B82F6;
-    border-radius: 2px;
-}
-QSlider#PageSlider::handle:horizontal {
-    background: #FFFFFF;
-    width: 14px;
-    height: 14px;
-    margin: -5px 0;
-    border-radius: 7px;
-}
-
+/* --- MENÜLER VE TOOLTIP --- */
 QMenu {
-    background-color: #181B24;
+    background-color: #161922;
     color: #E4E6EB;
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 8px;
-    padding: 4px;
+    padding: 6px;
 }
 QMenu::item {
-    padding: 6px 16px;
+    padding: 7px 20px 7px 12px;
     border-radius: 5px;
+    font-size: 12.5px;
 }
 QMenu::item:selected {
-    background-color: rgba(59, 130, 246, 0.25);
+    background-color: rgba(59, 130, 246, 0.15);
     color: #93C5FD;
 }
-
-QMessageBox {
-    background-color: #181B24;
+QMenu::separator {
+    height: 1px;
+    background-color: rgba(255, 255, 255, 0.05);
+    margin: 4px 0px;
 }
-QMessageBox QLabel {
-    color: #E4E6EB;
-    font-size: 13px;
-}
-QMessageBox QPushButton {
-    background-color: #2563EB;
-    color: #FFFFFF;
-    border: none;
+QToolTip {
+    background-color: #1E222D;
+    color: #F4F4F5;
+    border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 6px;
-    padding: 6px 18px;
-    font-weight: 600;
+    padding: 6px 10px;
+    font-size: 11.5px;
 }
 
-QScrollArea#LibraryScroll {
+/* --- SCROLLBAR --- */
+QScrollArea {
     background: transparent;
     border: none;
 }
 QScrollBar:vertical {
     background: transparent;
-    width: 7px;
+    width: 8px;
+    margin: 2px 2px 2px 0px;
 }
 QScrollBar::handle:vertical {
-    background: rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.12);
     border-radius: 3px;
-    min-height: 28px;
+    min-height: 36px;
 }
 QScrollBar::handle:vertical:hover {
-    background: rgba(255, 255, 255, 0.28);
+    background: rgba(255, 255, 255, 0.25);
 }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
     height: 0px;
 }
+QScrollBar:horizontal {
+    background: transparent;
+    height: 8px;
+    margin: 0px 2px 2px 2px;
+}
+QScrollBar::handle:horizontal {
+    background: rgba(255, 255, 255, 0.12);
+    border-radius: 3px;
+    min-width: 36px;
+}
+QScrollBar::handle:horizontal:hover {
+    background: rgba(255, 255, 255, 0.25);
+}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {
+    width: 0px;
+}
 
-/* --- TTS MİNİ OYNATICI --- */
+/* --- TTS MİNİ OYNATICI VE AYARLAR KARTI --- */
 QFrame#TtsPlayerBar {
-    background-color: #151822;
-    border-top: 1px solid rgba(59, 130, 246, 0.25);
+    background-color: #0E1017;
+    border-top: 1px solid rgba(59, 130, 246, 0.15);
 }
 QPushButton#TtsPlayBtn {
     background-color: #2563EB;
     border: none;
     border-radius: 17px;
-    padding: 0px;
 }
 QPushButton#TtsPlayBtn:hover {
     background-color: #3B82F6;
 }
-
-QScrollArea#LibraryListScroll {
-    background: transparent;
-    border: none;
+QFrame#SettingsCard {
+    background-color: #12141C;
+    border: 1px solid rgba(255, 255, 255, 0.05);
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
 }
-QLineEdit#LibMiniSearch {
-    background-color: #161922;
-    color: #E4E6EB;
-    border: 1px solid rgba(255, 255, 255, 0.07);
-    border-radius: 7px;
-    padding: 4px 9px;
-    font-size: 11.5px;
-}
-QLineEdit#LibMiniSearch:focus {
-    border: 1px solid #3B82F6;
+QLabel#SettingsSectionTitle {
+    color: #60A5FA;
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
 }
 """
 

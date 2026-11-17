@@ -2,17 +2,17 @@ import os
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFileDialog,
     QScrollArea, QGridLayout, QFrame, QLineEdit, QComboBox, QProgressBar,
-    QMessageBox, QMenu
+    QMessageBox, QMenu, QGraphicsDropShadowEffect
 )
-from PySide6.QtGui import QCursor
-from PySide6.QtCore import Qt, Signal, QThreadPool, QEvent, QTimer
+from PySide6.QtGui import QCursor, QPixmap, QPainter, QPainterPath, QColor, QAction
+from PySide6.QtCore import Qt, Signal, QThreadPool, QEvent, QTimer, QRectF
 from ui.book_card import BookCard
 from ui.components import (
     load_svg_icon, BufferingView, load_brand_pixmap,
     AddLibraryDialog, RenameLibraryDialog
 )
 from workers.pdf_worker import MultiLibraryScanWorker
-from config.i18n import t
+from config.i18n import t, Translator
 
 
 class CollapsibleSectionHeader(QFrame):
@@ -64,7 +64,7 @@ class SidebarNavItem(QFrame):
         self._active = False
         self.setObjectName("SidebarNavItem")
         self.setProperty("active", False)
-        self.setFixedHeight(34)
+        self.setFixedHeight(35)
         self.setCursor(QCursor(Qt.PointingHandCursor))
 
         layout = QHBoxLayout(self)
@@ -103,11 +103,11 @@ class SidebarNavItem(QFrame):
         self.lbl_badge.setText(str(count))
 
     def _refresh_visuals(self):
-        color = "#60A5FA" if self._active else "#A1A1AA"
+        color = "#60A5FA" if self._active else "#94A3B8"
         self.lbl_icon.setPixmap(load_svg_icon(self.icon_name, color, 15).pixmap(15, 15))
         self.lbl_text.setStyleSheet(
             f"font-size: 12.5px; font-weight: {'600' if self._active else '500'}; "
-            f"color: {'#F4F4F5' if self._active else '#A1A1AA'};"
+            f"color: {'#F8FAFC' if self._active else '#94A3B8'};"
         )
 
     def mousePressEvent(self, event):
@@ -117,6 +117,58 @@ class SidebarNavItem(QFrame):
     def contextMenuEvent(self, event):
         if self.allow_context:
             self.context_requested.emit(self.key, event.globalPos())
+
+
+class LibrarySectionHeader(QFrame):
+    """'Tüm Kütüphaneler' görünümünde her kütüphane grubunun üzerinde yer alan modern bölüm başlığı."""
+
+    def __init__(self, library_name: str, folder_path: str = "", parent=None):
+        super().__init__(parent)
+        self.setStyleSheet("background: transparent;")
+        self.setFixedHeight(34)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(2, 4, 4, 4)
+        layout.setSpacing(10)
+
+        icon_box = QLabel()
+        icon_box.setFixedSize(24, 24)
+        icon_box.setAlignment(Qt.AlignCenter)
+        icon_box.setStyleSheet(
+            "background-color: rgba(59, 130, 246, 0.12); "
+            "border: 1px solid rgba(59, 130, 246, 0.24); "
+            "border-radius: 6px;"
+        )
+        icon_box.setPixmap(load_svg_icon("folder", "#60A5FA", 13).pixmap(13, 13))
+
+        self.lbl_name = QLabel(library_name)
+        self.lbl_name.setStyleSheet("font-size: 15px; font-weight: 700; color: #F1F5F9; letter-spacing: -0.2px;")
+        if folder_path:
+            self.lbl_name.setToolTip(folder_path)
+
+        self.lbl_count = QLabel("0")
+        self.lbl_count.setAlignment(Qt.AlignCenter)
+        self.lbl_count.setStyleSheet(
+            "background-color: rgba(255, 255, 255, 0.05); "
+            "color: #94A3B8; "
+            "border: 1px solid rgba(255, 255, 255, 0.06); "
+            "border-radius: 9px; "
+            "padding: 1px 8px; "
+            "font-size: 11px; "
+            "font-weight: 600;"
+        )
+
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet("background-color: rgba(255, 255, 255, 0.06);")
+
+        layout.addWidget(icon_box)
+        layout.addWidget(self.lbl_name)
+        layout.addWidget(self.lbl_count)
+        layout.addWidget(line, 1)
+
+    def set_count(self, visible_count: int):
+        self.lbl_count.setText(str(visible_count))
 
 
 class LibraryView(QWidget):
@@ -134,7 +186,8 @@ class LibraryView(QWidget):
         self.active_worker = None
         self.all_books = []
         self.cards = []
-        self.visible_cards = []
+        # [(header_widget_or_None, grid_layout, cards_in_section, visible_cards_in_section), ...]
+        self.sections = []
         self.current_filter = "all"
         self.lib_nav_items = {}
         self.all_libs_item = None
@@ -151,7 +204,7 @@ class LibraryView(QWidget):
         # --- MODERN SOL NAVİGASYON PANELİ ---
         sidebar = QFrame()
         sidebar.setObjectName("LibrarySidebar")
-        sidebar.setFixedWidth(264)
+        sidebar.setFixedWidth(268)
         sb_layout = QVBoxLayout(sidebar)
         sb_layout.setContentsMargins(14, 18, 14, 14)
         sb_layout.setSpacing(6)
@@ -159,25 +212,34 @@ class LibraryView(QWidget):
         brand_row = QHBoxLayout()
         brand_row.setSpacing(11)
 
+        logo_badge = QFrame()
+        logo_badge.setFixedSize(40, 40)
+        logo_badge.setStyleSheet(
+            "background-color: #141824; "
+            "border: 1px solid rgba(59, 130, 246, 0.25); "
+            "border-radius: 10px;"
+        )
+        lb_ico_layout = QVBoxLayout(logo_badge)
+        lb_ico_layout.setContentsMargins(0, 0, 0, 0)
         lbl_brand_logo = QLabel()
-        lbl_brand_logo.setFixedSize(36, 36)
         lbl_brand_logo.setAlignment(Qt.AlignCenter)
-        brand_px = load_brand_pixmap(36)
+        brand_px = load_brand_pixmap(28)
         if not brand_px.isNull():
             lbl_brand_logo.setPixmap(brand_px)
         else:
-            lbl_brand_logo.setPixmap(load_svg_icon("book-open", "#3B82F6", 22).pixmap(22, 22))
+            lbl_brand_logo.setPixmap(load_svg_icon("book-open", "#3B82F6", 20).pixmap(20, 20))
+        lb_ico_layout.addWidget(lbl_brand_logo)
 
         brand_text_col = QVBoxLayout()
         brand_text_col.setSpacing(1)
         brand_title = QLabel("Lumina")
-        brand_title.setStyleSheet("font-size: 18px; font-weight: 700; color: #FAFAFA; letter-spacing: -0.3px;")
+        brand_title.setStyleSheet("font-size: 18px; font-weight: 700; color: #F8FAFC; letter-spacing: -0.3px;")
         self.lbl_brand_sub = QLabel(t("app.subtitle"))
-        self.lbl_brand_sub.setStyleSheet("font-size: 11px; color: #71717A;")
+        self.lbl_brand_sub.setStyleSheet("font-size: 11px; color: #64748B;")
         brand_text_col.addWidget(brand_title)
         brand_text_col.addWidget(self.lbl_brand_sub)
 
-        brand_row.addWidget(lbl_brand_logo)
+        brand_row.addWidget(logo_badge)
         brand_row.addLayout(brand_text_col)
         brand_row.addStretch()
 
@@ -200,14 +262,15 @@ class LibraryView(QWidget):
             QPushButton {
                 background-color: rgba(59, 130, 246, 0.14);
                 color: #60A5FA;
-                border: 1px solid rgba(59, 130, 246, 0.25);
+                border: 1px solid rgba(59, 130, 246, 0.28);
                 border-radius: 6px;
-                padding: 3px 8px;
+                padding: 3px 9px;
                 font-size: 11px;
                 font-weight: 600;
             }
             QPushButton:hover {
-                background-color: rgba(59, 130, 246, 0.28);
+                background-color: rgba(59, 130, 246, 0.26);
+                color: #93C5FD;
             }
         """)
         self.btn_add_lib.clicked.connect(self.add_new_library)
@@ -221,7 +284,6 @@ class LibraryView(QWidget):
         lb_layout.setContentsMargins(0, 2, 0, 0)
         lb_layout.setSpacing(4)
 
-        # Çok sayıda kütüphane olduğunda açılan hızlı filtre kutusu
         self.lib_search_input = QLineEdit()
         self.lib_search_input.setPlaceholderText(t("sidebar.lib_search_placeholder"))
         self.lib_search_input.setClearButtonEnabled(True)
@@ -230,13 +292,11 @@ class LibraryView(QWidget):
         self.lib_search_input.hide()
         lb_layout.addWidget(self.lib_search_input)
 
-        # Sabit "Tüm Kütüphaneler" Satırı
         self.all_libs_slot = QVBoxLayout()
         self.all_libs_slot.setContentsMargins(0, 0, 0, 0)
         self.all_libs_slot.setSpacing(0)
         lb_layout.addLayout(self.all_libs_slot)
 
-        # Bağımsız Kaydırılabilir Kütüphane Listesi (Alt menüleri asla sıkıştırmaz)
         self.libs_scroll = QScrollArea()
         self.libs_scroll.setWidgetResizable(True)
         self.libs_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -294,24 +354,29 @@ class LibraryView(QWidget):
         folder_card = QFrame()
         folder_card.setObjectName("SidebarFolderCard")
         fc_layout = QVBoxLayout(folder_card)
-        fc_layout.setContentsMargins(12, 10, 12, 10)
-        fc_layout.setSpacing(8)
+        fc_layout.setContentsMargins(12, 11, 12, 11)
+        fc_layout.setSpacing(9)
 
         folder_header = QHBoxLayout()
-        folder_header.setSpacing(8)
+        folder_header.setSpacing(9)
         lbl_f_ico = QLabel()
-        lbl_f_ico.setPixmap(load_svg_icon("folder", "#60A5FA", 16).pixmap(16, 16))
+        lbl_f_ico.setFixedSize(26, 26)
+        lbl_f_ico.setAlignment(Qt.AlignCenter)
+        lbl_f_ico.setStyleSheet(
+            "background-color: rgba(59, 130, 246, 0.12); border-radius: 6px;"
+        )
+        lbl_f_ico.setPixmap(load_svg_icon("folder", "#60A5FA", 14).pixmap(14, 14))
 
         folder_meta_col = QVBoxLayout()
         folder_meta_col.setSpacing(1)
         self.lbl_folder_name = QLabel(t("sidebar.no_library"))
-        self.lbl_folder_name.setStyleSheet("font-size: 12.5px; font-weight: 600; color: #F4F4F5;")
+        self.lbl_folder_name.setStyleSheet("font-size: 12.5px; font-weight: 600; color: #F1F5F9;")
         self.lbl_book_count = QLabel(t("sidebar.books_indexed", count=0))
-        self.lbl_book_count.setStyleSheet("font-size: 11px; color: #71717A;")
+        self.lbl_book_count.setStyleSheet("font-size: 11px; color: #64748B;")
         folder_meta_col.addWidget(self.lbl_folder_name)
         folder_meta_col.addWidget(self.lbl_book_count)
 
-        folder_header.addWidget(lbl_f_ico, 0, Qt.AlignTop)
+        folder_header.addWidget(lbl_f_ico, 0, Qt.AlignVCenter)
         folder_header.addLayout(folder_meta_col, 1)
 
         self.btn_scan = QPushButton(f" {t('sidebar.scan_library')}")
@@ -325,7 +390,7 @@ class LibraryView(QWidget):
         fc_layout.addWidget(self.btn_scan)
 
         self.btn_settings = QPushButton(f"  {t('sidebar.settings')}")
-        self.btn_settings.setIcon(load_svg_icon("settings", "#A1A1AA", 16))
+        self.btn_settings.setIcon(load_svg_icon("settings", "#94A3B8", 16))
         self.btn_settings.setCursor(QCursor(Qt.PointingHandCursor))
         self.btn_settings.setObjectName("SettingsNavBtn")
         self.btn_settings.clicked.connect(self.open_settings_requested.emit)
@@ -350,20 +415,28 @@ class LibraryView(QWidget):
         content = QWidget()
         content.setObjectName("LibraryContent")
         c_layout = QVBoxLayout(content)
-        c_layout.setContentsMargins(32, 24, 32, 0)
+        c_layout.setContentsMargins(34, 24, 34, 0)
         c_layout.setSpacing(20)
 
         top_bar = QHBoxLayout()
         top_bar.setSpacing(12)
 
+        title_col = QVBoxLayout()
+        title_col.setSpacing(2)
         self.lbl_view_title = QLabel(t("sidebar.all_books"))
-        self.lbl_view_title.setStyleSheet("font-size: 24px; font-weight: 700; color: #FAFAFA;")
+        self.lbl_view_title.setStyleSheet("font-size: 24px; font-weight: 700; color: #F8FAFC; letter-spacing: -0.4px;")
+        self.lbl_view_subtitle = QLabel("")
+        self.lbl_view_subtitle.setStyleSheet("font-size: 12.5px; color: #64748B; font-weight: 500;")
+        title_col.addWidget(self.lbl_view_title)
+        title_col.addWidget(self.lbl_view_subtitle)
 
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText(t("library.search_placeholder"))
-        self.search_input.setFixedWidth(260)
+        self.search_input.setFixedWidth(280)
         self.search_input.setClearButtonEnabled(True)
         self.search_input.setObjectName("SearchInput")
+        search_act = QAction(load_svg_icon("search", "#64748B", 14), "", self.search_input)
+        self.search_input.addAction(search_act, QLineEdit.LeadingPosition)
         self.search_input.textChanged.connect(self._apply_filters)
 
         self.sort_combo = QComboBox()
@@ -371,12 +444,16 @@ class LibraryView(QWidget):
         self.sort_combo.addItem(t("library.sort.title"), "title")
         self.sort_combo.addItem(t("library.sort.progress"), "progress")
         self.sort_combo.setObjectName("SortCombo")
+        saved_sort = self.settings.get("sort_by", "recent")
+        sort_idx = self.sort_combo.findData(saved_sort)
+        if sort_idx >= 0:
+            self.sort_combo.setCurrentIndex(sort_idx)
         self.sort_combo.currentIndexChanged.connect(self._on_sort_changed)
 
-        top_bar.addWidget(self.lbl_view_title)
+        top_bar.addLayout(title_col)
         top_bar.addStretch()
-        top_bar.addWidget(self.search_input)
-        top_bar.addWidget(self.sort_combo)
+        top_bar.addWidget(self.search_input, 0, Qt.AlignVCenter)
+        top_bar.addWidget(self.sort_combo, 0, Qt.AlignVCenter)
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -386,39 +463,59 @@ class LibraryView(QWidget):
         scroll_inner = QWidget()
         scroll_inner.setStyleSheet("background: transparent;")
         inner_layout = QVBoxLayout(scroll_inner)
-        inner_layout.setContentsMargins(0, 0, 0, 28)
-        inner_layout.setSpacing(22)
+        inner_layout.setContentsMargins(0, 0, 0, 32)
+        inner_layout.setSpacing(24)
 
+        # --- SPOTLIGHT "OKUMAYA DEVAM ET" VİTRİN KARTI ---
         self.hero_card = QFrame()
         self.hero_card.setObjectName("HeroContinueCard")
         self.hero_card.hide()
         hero_layout = QHBoxLayout(self.hero_card)
-        hero_layout.setContentsMargins(20, 18, 24, 18)
-        hero_layout.setSpacing(20)
+        hero_layout.setContentsMargins(22, 18, 26, 18)
+        hero_layout.setSpacing(22)
 
         self.lbl_hero_cover = QLabel()
-        self.lbl_hero_cover.setFixedSize(76, 106)
+        self.lbl_hero_cover.setFixedSize(78, 112)
         self.lbl_hero_cover.setAlignment(Qt.AlignCenter)
-        self.lbl_hero_cover.setStyleSheet("background-color: #12141A; border-radius: 6px;")
+        self.lbl_hero_cover.setStyleSheet("background-color: transparent;")
+        hero_cover_shadow = QGraphicsDropShadowEffect(self)
+        hero_cover_shadow.setBlurRadius(18)
+        hero_cover_shadow.setOffset(0, 5)
+        hero_cover_shadow.setColor(QColor(0, 0, 0, 170))
+        self.lbl_hero_cover.setGraphicsEffect(hero_cover_shadow)
 
         hero_info = QVBoxLayout()
         hero_info.setSpacing(6)
+
+        tag_row = QHBoxLayout()
+        tag_row.setContentsMargins(0, 0, 0, 0)
         self.lbl_hero_tag = QLabel(t("library.hero.tag"))
-        self.lbl_hero_tag.setStyleSheet("color: #60A5FA; font-size: 11px; font-weight: 700; letter-spacing: 0.8px;")
+        self.lbl_hero_tag.setStyleSheet(
+            "background-color: rgba(59, 130, 246, 0.16); "
+            "color: #60A5FA; "
+            "border: 1px solid rgba(59, 130, 246, 0.28); "
+            "border-radius: 5px; "
+            "padding: 2px 8px; "
+            "font-size: 10.5px; "
+            "font-weight: 700; "
+            "letter-spacing: 0.7px;"
+        )
+        tag_row.addWidget(self.lbl_hero_tag)
+        tag_row.addStretch()
 
         self.lbl_hero_title = QLabel("")
-        self.lbl_hero_title.setStyleSheet("color: #FAFAFA; font-size: 17px; font-weight: 700;")
+        self.lbl_hero_title.setStyleSheet("color: #F8FAFC; font-size: 17.5px; font-weight: 700; letter-spacing: -0.2px;")
 
         self.lbl_hero_sub = QLabel("")
-        self.lbl_hero_sub.setStyleSheet("color: #A1A1AA; font-size: 12.5px;")
+        self.lbl_hero_sub.setStyleSheet("color: #94A3B8; font-size: 12.5px;")
 
         self.hero_progress = QProgressBar()
         self.hero_progress.setFixedHeight(5)
-        self.hero_progress.setFixedWidth(280)
+        self.hero_progress.setFixedWidth(300)
         self.hero_progress.setTextVisible(False)
         self.hero_progress.setObjectName("CardProgress")
 
-        hero_info.addWidget(self.lbl_hero_tag)
+        hero_info.addLayout(tag_row)
         hero_info.addWidget(self.lbl_hero_title)
         hero_info.addWidget(self.lbl_hero_sub)
         hero_info.addSpacing(4)
@@ -427,7 +524,7 @@ class LibraryView(QWidget):
         self.btn_hero_resume = QPushButton(t("library.hero.resume"))
         self.btn_hero_resume.setCursor(QCursor(Qt.PointingHandCursor))
         self.btn_hero_resume.setObjectName("PrimaryBtn")
-        self.btn_hero_resume.setFixedHeight(38)
+        self.btn_hero_resume.setFixedHeight(40)
         self.btn_hero_resume.clicked.connect(self._open_hero_book)
         self._hero_book_path = ""
 
@@ -442,7 +539,7 @@ class LibraryView(QWidget):
         self.empty_state = QFrame()
         self.empty_state.setObjectName("EmptyState")
         es_layout = QVBoxLayout(self.empty_state)
-        es_layout.setContentsMargins(40, 54, 40, 54)
+        es_layout.setContentsMargins(40, 56, 40, 56)
         es_layout.setSpacing(12)
         es_layout.setAlignment(Qt.AlignCenter)
 
@@ -456,14 +553,14 @@ class LibraryView(QWidget):
 
         self.lbl_es_title = QLabel(t("library.empty.title"))
         self.lbl_es_title.setAlignment(Qt.AlignCenter)
-        self.lbl_es_title.setStyleSheet("font-size: 18px; font-weight: 700; color: #E4E4E7;")
+        self.lbl_es_title.setStyleSheet("font-size: 18px; font-weight: 700; color: #F1F5F9;")
         self.lbl_es_desc = QLabel(t("library.empty.desc"))
         self.lbl_es_desc.setAlignment(Qt.AlignCenter)
-        self.lbl_es_desc.setStyleSheet("font-size: 13px; color: #71717A;")
+        self.lbl_es_desc.setStyleSheet("font-size: 13px; color: #64748B;")
         self.btn_es = QPushButton(f" {t('library.empty.btn')}")
         self.btn_es.setIcon(load_svg_icon("folder-plus", "#FFFFFF", 16))
         self.btn_es.setObjectName("PrimaryBtn")
-        self.btn_es.setFixedWidth(180)
+        self.btn_es.setFixedWidth(185)
         self.btn_es.clicked.connect(self.add_new_library)
 
         es_layout.addWidget(self.lbl_es_title)
@@ -471,17 +568,18 @@ class LibraryView(QWidget):
         es_layout.addSpacing(8)
         es_layout.addWidget(self.btn_es, 0, Qt.AlignCenter)
 
-        self.grid_container = QWidget()
-        self.grid_container.setStyleSheet("background: transparent;")
-        self.grid_layout = QGridLayout(self.grid_container)
-        self.grid_layout.setContentsMargins(0, 0, 0, 0)
-        self.grid_layout.setSpacing(20)
-        self.grid_layout.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        # Kütüphane bölümlerini (tek veya çoklu kütüphane ızgaralarını) taşıyan kapsayıcı
+        self.sections_container = QWidget()
+        self.sections_container.setStyleSheet("background: transparent;")
+        self.sections_layout = QVBoxLayout(self.sections_container)
+        self.sections_layout.setContentsMargins(0, 0, 0, 0)
+        self.sections_layout.setSpacing(26)
+        self.sections_layout.setAlignment(Qt.AlignTop)
 
         inner_layout.addWidget(self.hero_card)
         inner_layout.addWidget(self.buffering_view)
         inner_layout.addWidget(self.empty_state)
-        inner_layout.addWidget(self.grid_container)
+        inner_layout.addWidget(self.sections_container)
         inner_layout.addStretch()
 
         self.scroll.setWidget(scroll_inner)
@@ -527,16 +625,17 @@ class LibraryView(QWidget):
             card.retranslate_ui()
 
         self._update_folder_card_labels()
+        self._update_view_subtitle()
         self._update_hero_card()
 
     def eventFilter(self, watched, event):
         if watched == self.scroll.viewport() and event.type() == QEvent.Resize:
-            self._relayout_grid()
+            self._relayout_grids()
         return super().eventFilter(watched, event)
 
     def showEvent(self, event):
         super().showEvent(event)
-        QTimer.singleShot(0, self._relayout_grid)
+        QTimer.singleShot(0, self._relayout_grids)
 
     def reload_all_from_settings(self):
         self._rebuild_libraries_sidebar()
@@ -559,7 +658,6 @@ class LibraryView(QWidget):
         libs = self.settings.get_libraries()
         active_id = self.settings.get_active_library_id()
 
-        # 6 veya daha fazla kütüphane varsa sol menüde hızlı kütüphane filtresi göster
         self.lib_search_input.setVisible(len(libs) >= 6)
 
         if len(libs) > 1:
@@ -581,10 +679,9 @@ class LibraryView(QWidget):
             self.libs_container.addWidget(item)
             self.lib_nav_items[lid] = item
 
-        # Liste yüksekliğini öğe sayısına göre akıllı sınırla (maks 245px)
         self.libs_scroll.setVisible(len(libs) > 0)
         if libs:
-            ideal_h = min(245, max(38, len(libs) * 37))
+            ideal_h = min(245, max(38, len(libs) * 38))
             self.libs_scroll.setFixedHeight(ideal_h)
 
         self._filter_sidebar_libraries(self.lib_search_input.text())
@@ -626,6 +723,7 @@ class LibraryView(QWidget):
                 self.settings.rename_library(lib_id, dlg.new_name)
                 self._rebuild_libraries_sidebar()
                 self._update_folder_card_labels()
+                self._load_active_library_catalog()
         elif chosen == act_sub:
             self.settings.update_library_subfolders(lib_id, not lib.get("include_subfolders", False))
             self._select_library(lib_id)
@@ -661,6 +759,18 @@ class LibraryView(QWidget):
             if lib:
                 self.scan_libraries([lib])
 
+    def _clear_sections(self):
+        for card in self.cards:
+            card.deleteLater()
+        self.cards.clear()
+        self.all_books.clear()
+        self.sections.clear()
+
+        while self.sections_layout.count():
+            item = self.sections_layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+
     def scan_libraries(self, target_libs: list):
         if not target_libs:
             return
@@ -668,13 +778,7 @@ class LibraryView(QWidget):
         if self.active_worker:
             self.active_worker.cancel()
 
-        while self.grid_layout.count():
-            self.grid_layout.takeAt(0)
-        for card in self.cards:
-            card.deleteLater()
-        self.cards.clear()
-        self.all_books.clear()
-        self.visible_cards.clear()
+        self._clear_sections()
 
         if len(target_libs) == 1:
             self.lbl_folder_name.setText(target_libs[0]["name"])
@@ -688,7 +792,7 @@ class LibraryView(QWidget):
 
         self.hero_card.hide()
         self.empty_state.hide()
-        self.grid_container.hide()
+        self.sections_container.hide()
         self.buffering_view.start()
 
         worker = MultiLibraryScanWorker(
@@ -735,48 +839,101 @@ class LibraryView(QWidget):
                 self.lbl_folder_name.setToolTip(lib["folder_path"] + sub_txt)
             self.btn_scan.setText(f" {t('sidebar.scan_library')}")
 
-    def _load_active_library_catalog(self):
-        while self.grid_layout.count():
-            self.grid_layout.takeAt(0)
-        for card in self.cards:
-            card.deleteLater()
-        self.cards.clear()
-        self.all_books.clear()
-        self.visible_cards.clear()
-
+    def _update_view_subtitle(self):
         active_id = self.settings.get_active_library_id()
-        saved_books = self.settings.get_books_for_library(active_id)
-        for meta in saved_books:
-            self._create_hidden_card(meta)
+        libs = self.settings.get_libraries()
+        if not libs:
+            self.lbl_view_subtitle.setText("")
+            return
 
-        count = len(self.all_books)
-        self._update_folder_card_labels()
-        self.grid_container.show()
-        self.empty_state.setVisible(count == 0)
-        self._update_sidebar_counts()
-        self._update_hero_card()
-        self._apply_filters()
+        scope_name = (
+            t("sidebar.all_libraries")
+            if active_id == "all"
+            else (self.settings.get_library(active_id) or {}).get("name", "")
+        )
+        visible_unique = len({c.file_path for sec in self.sections for c in sec["visible_cards"]})
+        book_word = "kitap" if Translator.get_language() == "tr" else "books"
+        self.lbl_view_subtitle.setText(f"{scope_name}  •  {visible_unique} {book_word}")
 
-    def _create_hidden_card(self, meta: dict):
-        self.all_books.append(meta)
+    def _create_card_widget(self, meta: dict, parent_widget: QWidget) -> BookCard:
         file_path = meta["file_path"]
         pixmap = self.cache_service.load_cover_pixmap(file_path)
         state = self.settings.get_book_state(file_path)
         is_fav = self.settings.is_favorite(file_path)
 
         card = BookCard(meta, pixmap, state, is_fav)
-        card.setParent(self.grid_container)
+        card.setParent(parent_widget)
         card.hide()
         card.clicked.connect(self._on_book_clicked)
         card.favorite_toggled.connect(self._on_favorite_toggled)
         self.cards.append(card)
+        return card
+
+    def _build_section_block(self, books_meta: list, header_title: str = "", folder_path: str = ""):
+        block = QWidget()
+        block.setStyleSheet("background: transparent;")
+        b_layout = QVBoxLayout(block)
+        b_layout.setContentsMargins(0, 0, 0, 0)
+        b_layout.setSpacing(14)
+
+        header = None
+        if header_title:
+            header = LibrarySectionHeader(header_title, folder_path)
+            b_layout.addWidget(header)
+
+        grid_host = QWidget()
+        grid_host.setStyleSheet("background: transparent;")
+        grid = QGridLayout(grid_host)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(20)
+        grid.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        b_layout.addWidget(grid_host)
+
+        sec_cards = [self._create_card_widget(meta, grid_host) for meta in books_meta]
+
+        self.sections_layout.addWidget(block)
+        self.sections.append({
+            "block": block,
+            "header": header,
+            "grid": grid,
+            "all_cards": sec_cards,
+            "visible_cards": list(sec_cards),
+        })
+
+    def _load_active_library_catalog(self):
+        self._clear_sections()
+
+        active_id = self.settings.get_active_library_id()
+        libs = self.settings.get_libraries()
+        self.all_books = self.settings.get_books_for_library(active_id)
+
+        # "Tüm Kütüphaneler" seçiliyse ve birden fazla kütüphane varsa kütüphane bazlı grupla
+        if active_id == "all" and len(libs) > 1:
+            for lib in libs:
+                lib_books = lib.get("books", [])
+                if lib_books:
+                    self._build_section_block(
+                        lib_books,
+                        header_title=lib["name"],
+                        folder_path=lib.get("folder_path", "")
+                    )
+        else:
+            if self.all_books:
+                self._build_section_block(self.all_books)
+
+        count = len(self.all_books)
+        self._update_folder_card_labels()
+        self.sections_container.show()
+        self.empty_state.setVisible(count == 0)
+        self._update_sidebar_counts()
+        self._update_hero_card()
+        self._apply_filters()
 
     def _on_favorite_toggled(self, file_path):
         is_fav = self.settings.toggle_favorite(file_path)
         for card in self.cards:
             if card.file_path == file_path:
                 card.set_favorite(is_fav)
-                break
         self._update_sidebar_counts()
         if self.current_filter == "favorites":
             self._apply_filters()
@@ -835,6 +992,30 @@ class LibraryView(QWidget):
         self._rebuild_libraries_sidebar()
         self._load_active_library_catalog()
 
+    @staticmethod
+    def _build_rounded_cover(src: QPixmap, width: int, height: int, radius: float = 7.0) -> QPixmap:
+        if src is None or src.isNull():
+            return QPixmap()
+        dpr = 2.0
+        tw, th = int(width * dpr), int(height * dpr)
+        scaled = src.scaled(tw, th, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+        cx = max(0, (scaled.width() - tw) // 2)
+        cy = max(0, int((scaled.height() - th) * 0.25))
+        cropped = scaled.copy(cx, cy, tw, th)
+
+        out = QPixmap(tw, th)
+        out.fill(Qt.transparent)
+        painter = QPainter(out)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(0, 0, tw, th), radius * dpr, radius * dpr)
+        painter.setClipPath(path)
+        painter.drawPixmap(0, 0, cropped)
+        painter.end()
+        out.setDevicePixelRatio(dpr)
+        return out
+
     def _update_hero_card(self):
         recent_paths = self.settings.get("recent_books", [])
         folder_paths = {b["file_path"]: b for b in self.all_books}
@@ -857,14 +1038,21 @@ class LibraryView(QWidget):
         page = st.get("page", 0)
         percent = int(((page + 1) / total) * 100)
 
+        title, author = BookCard._resolve_title_author(target_meta)
+        prog_txt = t("library.hero.progress", page=page + 1, total=total, percent=percent)
+        sub_txt = f"{author}  •  {prog_txt}" if author else prog_txt
+
         self._hero_book_path = path
-        self.lbl_hero_title.setText(target_meta["title"])
-        self.lbl_hero_sub.setText(t("library.hero.progress", page=page + 1, total=total, percent=percent))
+        self.lbl_hero_title.setText(title)
+        self.lbl_hero_sub.setText(sub_txt)
         self.hero_progress.setValue(percent)
 
         px = self.cache_service.load_cover_pixmap(path)
-        if not px.isNull():
-            self.lbl_hero_cover.setPixmap(px.scaled(72, 102, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        rounded_px = self._build_rounded_cover(px, 78, 112, radius=7.0)
+        if not rounded_px.isNull():
+            self.lbl_hero_cover.setPixmap(rounded_px)
+        else:
+            self.lbl_hero_cover.clear()
 
         self.hero_card.show()
 
@@ -888,60 +1076,76 @@ class LibraryView(QWidget):
         query = self.search_input.text().strip().lower()
         sort_by = self.sort_combo.currentData()
 
-        filtered = []
-        for card in self.cards:
-            meta = card.meta
-            st = card.book_state
-            total = max(1, meta["total_pages"])
-            page = st.get("page", 0)
+        for sec in self.sections:
+            filtered = []
+            for card in sec["all_cards"]:
+                meta = card.meta
+                st = card.book_state
+                total = max(1, meta["total_pages"])
+                page = st.get("page", 0)
 
-            if self.current_filter == "favorites" and not self.settings.is_favorite(card.file_path):
-                card.hide()
-                continue
-            if self.current_filter == "reading" and not (0 < page < total - 1):
-                card.hide()
-                continue
-            if self.current_filter == "unread" and page > 0:
-                card.hide()
-                continue
-            if self.current_filter == "finished" and not (page >= total - 1 and total > 1):
-                card.hide()
-                continue
+                if self.current_filter == "favorites" and not self.settings.is_favorite(card.file_path):
+                    card.hide()
+                    continue
+                if self.current_filter == "reading" and not (0 < page < total - 1):
+                    card.hide()
+                    continue
+                if self.current_filter == "unread" and page > 0:
+                    card.hide()
+                    continue
+                if self.current_filter == "finished" and not (page >= total - 1 and total > 1):
+                    card.hide()
+                    continue
 
-            haystack = f"{meta['title']} {meta.get('author', '')}".lower()
-            if query and query not in haystack:
-                card.hide()
-                continue
+                haystack = (
+                    f"{card.display_title} {card.display_author} "
+                    f"{meta.get('title', '')} {meta.get('author', '')}"
+                ).lower()
+                if query and query not in haystack:
+                    card.hide()
+                    continue
 
-            filtered.append(card)
+                filtered.append(card)
 
-        if sort_by == "title":
-            filtered.sort(key=lambda c: c.meta["title"].lower())
-        elif sort_by == "progress":
-            filtered.sort(
-                key=lambda c: c.book_state.get("page", 0) / max(1, c.meta["total_pages"]),
-                reverse=True
-            )
-        else:
-            filtered.sort(key=lambda c: c.book_state.get("last_opened", 0), reverse=True)
+            if sort_by == "title":
+                filtered.sort(key=lambda c: c.display_title.lower())
+            elif sort_by == "progress":
+                filtered.sort(
+                    key=lambda c: c.book_state.get("page", 0) / max(1, c.meta["total_pages"]),
+                    reverse=True
+                )
+            else:
+                filtered.sort(key=lambda c: c.book_state.get("last_opened", 0), reverse=True)
 
-        self.visible_cards = filtered
-        self._relayout_grid()
+            sec["visible_cards"] = filtered
+            if sec["header"] is not None:
+                sec["header"].set_count(len(filtered))
+            sec["block"].setVisible(len(filtered) > 0)
 
-    def _relayout_grid(self):
-        while self.grid_layout.count():
-            self.grid_layout.takeAt(0)
+        self._update_view_subtitle()
+        self._relayout_grids()
 
+    def _relayout_grids(self):
         vp_w = self.scroll.viewport().width()
         if vp_w <= 100:
-            vp_w = max(800, self.width() - 324)
-        cols = max(1, vp_w // 216)
+            vp_w = max(800, self.width() - 336)
 
-        for idx, card in enumerate(self.visible_cards):
-            row, col = divmod(idx, cols)
-            self.grid_layout.addWidget(card, row, col)
-            card.show()
+        for sec in self.sections:
+            grid = sec["grid"]
+            while grid.count():
+                grid.takeAt(0)
+
+            spacing = grid.horizontalSpacing()
+            if spacing < 0:
+                spacing = 20
+            cell_w = BookCard.CARD_W + spacing
+            cols = max(1, (vp_w + spacing) // cell_w)
+
+            for idx, card in enumerate(sec["visible_cards"]):
+                row, col = divmod(idx, cols)
+                grid.addWidget(card, row, col)
+                card.show()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._relayout_grid()
+        self._relayout_grids()

@@ -6,6 +6,8 @@ from config.settings import CACHE_DIR
 
 
 class CacheService:
+    COVER_CACHE_VERSION = "v2"
+
     def __init__(self, max_memory_pages=24, max_word_pages=60):
         os.makedirs(CACHE_DIR, exist_ok=True)
         self.max_memory_pages = max_memory_pages
@@ -18,7 +20,8 @@ class CacheService:
             mtime = os.path.getmtime(file_path)
         except OSError:
             mtime = 0
-        digest = hashlib.md5(f"{file_path}_{mtime}".encode("utf-8")).hexdigest()
+        raw_key = f"{self.COVER_CACHE_VERSION}_{file_path}_{mtime}"
+        digest = hashlib.md5(raw_key.encode("utf-8")).hexdigest()
         return os.path.join(CACHE_DIR, f"{digest}.png")
 
     def has_cover(self, file_path):
