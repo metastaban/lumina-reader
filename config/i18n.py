@@ -80,6 +80,10 @@ TRANSLATIONS = {
         "dialog.add_lib.submit": "Add & Scan",
         "dialog.cancel": "Cancel",
         "dialog.save": "Save",
+        
+        "dialog.jump.title": "Jump to Page",
+        "dialog.jump.label": "Enter page number (1 - {total}):",
+        "dialog.jump.submit": "Go",
 
         "dialog.note.selection_title": "Add Note to Selection",
         "dialog.note.page_title": "Add Note for Page {page}",
@@ -108,6 +112,7 @@ TRANSLATIONS = {
         "reader.slider_tooltip": "Page {page} / {total}\n{chapter}",
         "reader.nav_prev": "Previous Page",
         "reader.nav_next": "Next Page",
+        "reader.reading_now": "Reading",
 
         "tts.synthesizing": "Preparing voice...",
         "tts.reading_page": "Reading Page {page}",
@@ -291,6 +296,10 @@ TRANSLATIONS = {
         "dialog.add_lib.submit": "Ekle ve Tara",
         "dialog.cancel": "İptal",
         "dialog.save": "Kaydet",
+        
+        "dialog.jump.title": "Sayfaya Git",
+        "dialog.jump.label": "Sayfa numarası girin (1 - {total}):",
+        "dialog.jump.submit": "Git",
 
         "dialog.note.selection_title": "Seçime Not Ekle",
         "dialog.note.page_title": "Sayfa {page} İçin Not Ekle",
@@ -319,6 +328,7 @@ TRANSLATIONS = {
         "reader.slider_tooltip": "Sayfa {page} / {total}\n{chapter}",
         "reader.nav_prev": "Önceki Sayfa",
         "reader.nav_next": "Sonraki Sayfa",
+        "reader.reading_now": "Okunuyor",
 
         "tts.synthesizing": "Ses hazırlanıyor...",
         "tts.reading_page": "Sayfa {page} okunuyor",

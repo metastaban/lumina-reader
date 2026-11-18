@@ -19,14 +19,14 @@ from ui.components import (
     load_svg_icon, AppearancePopover, SelectionToolbar, NoteDialog,
     TtsPlayerBar, SearchOverlayBar, AnnotationCard
 )
-from workers.pdf_worker import PageRenderWorker
+from workers.pdf_worker import PageRenderWorker, BookSearchWorker
 from workers.tts_worker import TtsSynthesizeWorker
 
 
 class JumpToPageDialog(QDialog):
     def __init__(self, current: int, total: int, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Sayfaya Git")
+        self.setWindowTitle(t("dialog.jump.title"))
         self.setFixedWidth(280)
         self.setObjectName("StyledDialog")
 
@@ -34,7 +34,7 @@ class JumpToPageDialog(QDialog):
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(14)
 
-        lbl = QLabel(f"Sayfa numarası girin (1 - {total}):")
+        lbl = QLabel(t("dialog.jump.label", total=total))
         lbl.setStyleSheet("color: #F8FAFC; font-size: 13px; font-weight: 500;")
         layout.addWidget(lbl)
 
@@ -43,11 +43,12 @@ class JumpToPageDialog(QDialog):
         self.input_field.setObjectName("SearchInput")
         self.input_field.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.input_field)
+        self.input_field.setFocus()
         self.input_field.selectAll()
 
         btn_row = QHBoxLayout()
         btn_row.addStretch()
-        btn_ok = QPushButton("Git")
+        btn_ok = QPushButton(t("dialog.jump.submit"))
         btn_ok.setObjectName("PrimaryBtn")
         btn_ok.setDefault(True)
         btn_ok.setCursor(QCursor(Qt.PointingHandCursor))
@@ -496,7 +497,7 @@ class ChapterSegmentedScrubber(QFrame):
 
         self._segments = []
         if not self.flat_toc:
-            self._segments.append((0.0, 1.0, 0, self.total_pages, "Okunuyor"))
+            self._segments.append((0.0, 1.0, 0, self.total_pages, t("reader.reading_now")))
         else:
             for i, (p0, title) in enumerate(self.flat_toc):
                 start_p = p0
@@ -616,6 +617,8 @@ class ReaderView(QWidget):
         self._search_query = ""
         self._search_matches = []
         self._search_idx = -1
+        self._search_request_id = 0
+        self._active_search_worker = None
         self._search_debounce = QTimer(self)
         self._search_debounce.setSingleShot(True)
         self._search_debounce.setInterval(180)
@@ -1010,6 +1013,7 @@ class ReaderView(QWidget):
         self.tts_bar.retranslate_ui()
         self._sync_bookmark_button()
         self._sync_favorite_button()
+        self._refresh_page_overlays()
         self._refresh_annotations_drawer()
 
     def _open_jump_dialog(self):
@@ -1116,8 +1120,14 @@ class ReaderView(QWidget):
             self.prev_page()
 
     # =========================================================================
-    # KİTAP İÇİ METİN ARAMA (CTRL+F)
+    # KİTAP İÇİ METİN ARAMA (CTRL+F - ASENKRON WORKER)
     # =========================================================================
+    def _cancel_active_search_worker(self):
+        self._search_request_id += 1
+        if self._active_search_worker is not None:
+            self._active_search_worker.cancel()
+            self._active_search_worker = None
+
     def open_book_search(self):
         if self.pdf_service.page_count == 0:
             return
@@ -1137,15 +1147,27 @@ class ReaderView(QWidget):
         self._search_debounce.start()
 
     def _execute_book_search(self):
+        self._cancel_active_search_worker()
         q = self._search_query
-        if not q:
+        if not q or not self.current_path:
             self._search_matches = []
             self._search_idx = -1
             self.search_overlay.set_match_status(0, 0, has_query=False)
             self._apply_search_highlights_to_sheets()
             return
 
-        self._search_matches = self.pdf_service.search_text(q)
+        req_id = self._search_request_id
+        worker = BookSearchWorker(req_id, self.pdf_service, self.current_path, q)
+        worker.signals.finished.connect(self._on_book_search_finished)
+        self._active_search_worker = worker
+        self.thread_pool.start(worker)
+
+    def _on_book_search_finished(self, req_id: int, query: str, matches: list):
+        if req_id != self._search_request_id or query != self._search_query or not self.search_overlay.isVisible():
+            return
+
+        self._active_search_worker = None
+        self._search_matches = matches or []
         total = len(self._search_matches)
         if total == 0:
             self._search_idx = -1
@@ -1187,6 +1209,8 @@ class ReaderView(QWidget):
             self._apply_search_highlights_to_sheets()
 
     def _on_book_search_closed(self):
+        self._search_debounce.stop()
+        self._cancel_active_search_worker()
         self._search_query = ""
         self._search_matches = []
         self._search_idx = -1
@@ -1796,6 +1820,7 @@ class ReaderView(QWidget):
     def open_book(self, file_path):
         self.stop_tts()
         self.close_book_search_if_open()
+        self._cancel_active_search_worker()
         self.tts_prefetch_cache.clear()
         self.current_path = file_path
         self._clear_all_selections()
@@ -2090,6 +2115,7 @@ class ReaderView(QWidget):
     def close_book(self):
         self.stop_tts()
         self.close_book_search_if_open()
+        self._cancel_active_search_worker()
         self._clear_all_selections()
         self.pdf_service.close_document()
         self.back_to_library.emit()

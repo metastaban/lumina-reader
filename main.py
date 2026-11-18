@@ -465,21 +465,34 @@ class LuminaApp(QMainWindow):
 
         self._bind_shortcuts()
 
+    @staticmethod
+    def _register_shortcut(key, parent, slot, context=Qt.WindowShortcut):
+        sc = QShortcut(QKeySequence(key), parent)
+        sc.setContext(context)
+        sc.activated.connect(slot)
+        return sc
+
     def _bind_shortcuts(self):
-        QShortcut(QKeySequence(Qt.Key_F11), self, self._toggle_fullscreen)
-        QShortcut(QKeySequence(Qt.Key_Escape), self, self._handle_escape)
-        QShortcut(QKeySequence(Qt.Key_Right), self, self.reader_view.next_page)
-        QShortcut(QKeySequence(Qt.Key_Left), self, self.reader_view.prev_page)
-        QShortcut(QKeySequence(Qt.Key_Space), self, self.reader_view.next_page)
-        QShortcut(QKeySequence(Qt.Key_PageDown), self, self.reader_view.next_page)
-        QShortcut(QKeySequence(Qt.Key_PageUp), self, self.reader_view.prev_page)
-        QShortcut(QKeySequence("Ctrl+C"), self, self.reader_view.copy_selected_text)
-        QShortcut(QKeySequence("Ctrl+D"), self, self.reader_view.toggle_current_bookmark)
-        QShortcut(QKeySequence("Ctrl+="), self, lambda: self.reader_view.step_zoom(0.05))
-        QShortcut(QKeySequence("Ctrl++"), self, lambda: self.reader_view.step_zoom(0.05))
-        QShortcut(QKeySequence("Ctrl+-"), self, lambda: self.reader_view.step_zoom(-0.05))
-        QShortcut(QKeySequence("Ctrl+F"), self, self._focus_search)
-        QShortcut(QKeySequence("Ctrl+R"), self, self.reader_view.toggle_tts)
+        # Global pencere kısayolları
+        self._register_shortcut(Qt.Key_F11, self, self._toggle_fullscreen)
+        self._register_shortcut(Qt.Key_Escape, self, self._handle_escape)
+        self._register_shortcut("Ctrl+F", self, self._focus_search)
+
+        # Yalnızca okuma tuvali odaktayken çalışan kısayollar (arama kutularıyla çakışmaz)
+        canvas = self.reader_view.canvas
+        self._register_shortcut(Qt.Key_Right, canvas, self.reader_view.next_page, Qt.WidgetWithChildrenShortcut)
+        self._register_shortcut(Qt.Key_Left, canvas, self.reader_view.prev_page, Qt.WidgetWithChildrenShortcut)
+        self._register_shortcut(Qt.Key_Space, canvas, self.reader_view.next_page, Qt.WidgetWithChildrenShortcut)
+        self._register_shortcut(Qt.Key_PageDown, canvas, self.reader_view.next_page, Qt.WidgetWithChildrenShortcut)
+        self._register_shortcut(Qt.Key_PageUp, canvas, self.reader_view.prev_page, Qt.WidgetWithChildrenShortcut)
+        self._register_shortcut("Ctrl+C", canvas, self.reader_view.copy_selected_text, Qt.WidgetWithChildrenShortcut)
+
+        # Okuma görünümü genelinde aktif olan kısayollar
+        self._register_shortcut("Ctrl+D", self.reader_view, self.reader_view.toggle_current_bookmark, Qt.WidgetWithChildrenShortcut)
+        self._register_shortcut("Ctrl+=", self.reader_view, lambda: self.reader_view.step_zoom(0.05), Qt.WidgetWithChildrenShortcut)
+        self._register_shortcut("Ctrl++", self.reader_view, lambda: self.reader_view.step_zoom(0.05), Qt.WidgetWithChildrenShortcut)
+        self._register_shortcut("Ctrl+-", self.reader_view, lambda: self.reader_view.step_zoom(-0.05), Qt.WidgetWithChildrenShortcut)
+        self._register_shortcut("Ctrl+R", self.reader_view, self.reader_view.toggle_tts, Qt.WidgetWithChildrenShortcut)
 
     def _on_language_changed(self, lang_code: str):
         self.library_view.retranslate_ui()
@@ -507,6 +520,7 @@ class LuminaApp(QMainWindow):
     def _open_reader(self, file_path):
         self.reader_view.open_book(file_path)
         self.stack.setCurrentWidget(self.reader_view)
+        self.reader_view.canvas.setFocus()
 
     def _open_library(self):
         self._exit_fullscreen()

@@ -114,3 +114,36 @@ class PageRenderWorker(QRunnable):
                 self.text_color, self.bg_color, self.dpr
             )
         self.signals.rendered.emit(self.request_id, self.page_num, left_img, right_img)
+
+
+class BookSearchSignals(QObject):
+    finished = Signal(int, str, list)  # request_id, query, matches
+
+
+class BookSearchWorker(QRunnable):
+    """Kitap içi metin aramasını arayüzü kilitlemeden arka planda yürütür."""
+
+    def __init__(self, request_id: int, pdf_service, target_path: str, query: str, max_results: int = 500):
+        super().__init__()
+        self.request_id = request_id
+        self.pdf_service = pdf_service
+        self.target_path = target_path
+        self.query = query
+        self.max_results = max_results
+        self.signals = BookSearchSignals()
+        self._cancelled = False
+
+    def cancel(self):
+        self._cancelled = True
+
+    def run(self):
+        if self._cancelled:
+            return
+        results = self.pdf_service.search_text(
+            self.query,
+            max_results=self.max_results,
+            cancel_check=lambda: self._cancelled,
+            target_path=self.target_path,
+        )
+        if not self._cancelled:
+            self.signals.finished.emit(self.request_id, self.query, results)

@@ -56,27 +56,34 @@ class PdfService:
                 return []
             return self.doc.get_toc(simple=True)
 
-    def search_text(self, query: str, max_results: int = 500) -> list:
+    def search_text(self, query: str, max_results: int = 500, cancel_check=None, target_path: str = "") -> list:
         """Tüm kitap sayfalarında metin arar ve [{'page': int, 'rects': [[x0, y0, x1, y1]]}, ...] döndürür."""
         cleaned = (query or "").strip()
         if not cleaned:
             return []
 
-        results = []
         with self.lock:
-            if not self.doc:
+            if not self.doc or (target_path and self.current_path != target_path):
                 return []
             total = len(self.doc)
-            for page_idx in range(total):
+
+        results = []
+        for page_idx in range(total):
+            if cancel_check and cancel_check():
+                return []
+            with self.lock:
+                if not self.doc or (target_path and self.current_path != target_path) or page_idx >= len(self.doc):
+                    return []
                 page = self.doc.load_page(page_idx)
                 hits = page.search_for(cleaned)
-                for r in hits:
-                    results.append({
-                        "page": page_idx,
-                        "rects": [[float(r.x0), float(r.y0), float(r.x1), float(r.y1)]],
-                    })
-                    if len(results) >= max_results:
-                        return results
+
+            for r in hits:
+                results.append({
+                    "page": page_idx,
+                    "rects": [[float(r.x0), float(r.y0), float(r.x1), float(r.y1)]],
+                })
+                if len(results) >= max_results:
+                    return results
         return results
 
     @classmethod
