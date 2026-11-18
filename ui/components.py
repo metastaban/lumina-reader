@@ -1,12 +1,13 @@
 import os
+import time
 from PySide6.QtWidgets import (
     QWidget, QFrame, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QTextEdit,
     QPushButton, QGridLayout, QColorDialog, QGraphicsDropShadowEffect,
-    QDialog, QCheckBox, QComboBox, QProgressBar
+    QDialog, QCheckBox, QProgressBar, QApplication, QScrollArea
 )
-from PySide6.QtGui import QIcon, QPixmap, QPainter, QPen, QColor, QCursor, QRadialGradient
+from PySide6.QtGui import QIcon, QPixmap, QPainter, QPen, QColor, QCursor, QRadialGradient, QFontMetrics
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtCore import Qt, Signal, QByteArray, QTimer, QRectF, QPointF, QEvent
+from PySide6.QtCore import Qt, Signal, QByteArray, QTimer, QRectF, QPointF, QPoint, QSize, QEvent
 from config.settings import ICONS_DIR, READING_PRESETS, LOGO_PATH, HIGHLIGHT_COLORS
 from config.i18n import t
 from services.tts_service import TTS_VOICES
@@ -93,6 +94,331 @@ def load_svg_icon(name, color="#E4E6EB", size=18) -> QIcon:
     painter.end()
     pixmap.setDevicePixelRatio(2.0)
     return QIcon(pixmap)
+
+
+class _ModernComboPopup(QWidget):
+    """Tam şeffaf arka planlı, gölgeli ve yuvarlatılmış açılır seçenek menüsü."""
+    item_chosen = Signal(int)
+    popup_closed = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(6, 6, 6, 10)
+        outer.setSpacing(0)
+
+        self.card = QFrame()
+        self.card.setObjectName("ModernComboPopupCard")
+        self.card.setStyleSheet("""
+            QFrame#ModernComboPopupCard {
+                background-color: #141722;
+                border: 1px solid rgba(255, 255, 255, 0.12);
+                border-top: 1px solid rgba(255, 255, 255, 0.18);
+                border-radius: 10px;
+            }
+        """)
+
+        shadow = QGraphicsDropShadowEffect(self.card)
+        shadow.setBlurRadius(22)
+        shadow.setOffset(0, 6)
+        shadow.setColor(QColor(0, 0, 0, 195))
+        self.card.setGraphicsEffect(shadow)
+
+        card_layout = QVBoxLayout(self.card)
+        card_layout.setContentsMargins(5, 5, 5, 5)
+        card_layout.setSpacing(0)
+
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        self.scroll.setStyleSheet("background: transparent; border: none;")
+
+        self.list_host = QWidget()
+        self.list_host.setStyleSheet("background: transparent;")
+        self.items_layout = QVBoxLayout(self.list_host)
+        self.items_layout.setContentsMargins(0, 0, 0, 0)
+        self.items_layout.setSpacing(2)
+
+        self.scroll.setWidget(self.list_host)
+        card_layout.addWidget(self.scroll)
+        outer.addWidget(self.card)
+
+    def populate(self, items: list, current_idx: int, min_card_width: int):
+        while self.items_layout.count():
+            child = self.items_layout.takeAt(0)
+            if child.widget():
+                child.widget().deleteLater()
+
+        row_h = 32
+        max_text_w = 0
+        for idx, (label, _) in enumerate(items):
+            is_selected = (idx == current_idx)
+            btn = QPushButton()
+            btn.setCursor(QCursor(Qt.PointingHandCursor))
+            btn.setFixedHeight(row_h)
+
+            row_layout = QHBoxLayout(btn)
+            row_layout.setContentsMargins(10, 0, 10, 0)
+            row_layout.setSpacing(8)
+
+            lbl_txt = QLabel(label)
+            lbl_txt.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+            lbl_txt.setStyleSheet(
+                f"color: {'#93C5FD' if is_selected else '#CBD5E1'}; "
+                f"font-size: 12.5px; font-weight: {'600' if is_selected else '500'};"
+            )
+            fm = QFontMetrics(lbl_txt.font())
+            max_text_w = max(max_text_w, fm.horizontalAdvance(label))
+
+            lbl_check = QLabel("✓" if is_selected else "")
+            lbl_check.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+            lbl_check.setFixedWidth(14)
+            lbl_check.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            lbl_check.setStyleSheet("color: #60A5FA; font-size: 12px; font-weight: 700;")
+
+            row_layout.addWidget(lbl_txt, 1)
+            row_layout.addWidget(lbl_check)
+
+            if is_selected:
+                btn.setStyleSheet("""
+                    QPushButton {
+                        background-color: rgba(59, 130, 246, 0.16);
+                        border: 1px solid rgba(59, 130, 246, 0.25);
+                        border-radius: 6px;
+                    }
+                    QPushButton:hover {
+                        background-color: rgba(59, 130, 246, 0.24);
+                    }
+                """)
+            else:
+                btn.setStyleSheet("""
+                    QPushButton {
+                        background-color: transparent;
+                        border: 1px solid transparent;
+                        border-radius: 6px;
+                    }
+                    QPushButton:hover {
+                        background-color: rgba(255, 255, 255, 0.06);
+                    }
+                """)
+
+            btn.clicked.connect(lambda checked=False, i=idx: self._select_and_close(i))
+            self.items_layout.addWidget(btn)
+
+        count = max(1, len(items))
+        visible_rows = min(count, 8)
+        content_h = visible_rows * row_h + max(0, visible_rows - 1) * 2
+        card_w = max(min_card_width, max_text_w + 52)
+        card_h = content_h + 12
+
+        self.scroll.setFixedHeight(content_h)
+        self.card.setFixedSize(card_w, card_h)
+        self.setFixedSize(card_w + 12, card_h + 16)
+
+    def _select_and_close(self, idx: int):
+        self.hide()
+        self.item_chosen.emit(idx)
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self.popup_closed.emit()
+
+
+class ModernComboBox(QPushButton):
+    """Obsidian Glass tasarımlı, ekran sınırlarına duyarlı modern açılır seçim kutusu."""
+    currentIndexChanged = Signal(int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._items = []  # [(text, user_data), ...]
+        self._current_index = -1
+        self._is_open = False
+        self._last_closed_ts = 0.0
+
+        self.setCursor(QCursor(Qt.PointingHandCursor))
+        self.setMinimumHeight(34)
+        self._popup = _ModernComboPopup(self)
+        self._popup.item_chosen.connect(self._on_popup_chosen)
+        self._popup.popup_closed.connect(self._on_popup_closed)
+        self.clicked.connect(self._toggle_popup)
+        self._sync_button_style()
+
+    def _sync_button_style(self):
+        border_css = (
+            "1px solid rgba(59, 130, 246, 0.65)"
+            if self._is_open
+            else "1px solid rgba(255, 255, 255, 0.07)"
+        )
+        top_border_css = (
+            "1px solid rgba(59, 130, 246, 0.65)"
+            if self._is_open
+            else "1px solid rgba(255, 255, 255, 0.11)"
+        )
+        bg_css = "#161922" if self._is_open else "#12141C"
+        self.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {bg_css};
+                color: #F4F4F5;
+                border: {border_css};
+                border-top: {top_border_css};
+                border-radius: 8px;
+                padding: 7px 32px 7px 13px;
+                font-size: 12.5px;
+                font-weight: 500;
+                text-align: left;
+            }}
+            QPushButton:hover {{
+                background-color: #171A24;
+                border: 1px solid rgba(255, 255, 255, 0.15);
+            }}
+        """)
+
+    def sizeHint(self) -> QSize:
+        fm = QFontMetrics(self.font())
+        max_w = 90
+        for label, _ in self._items:
+            max_w = max(max_w, fm.horizontalAdvance(label))
+        return QSize(max_w + 52, 34)
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
+
+    def addItem(self, text: str, userData=None):
+        self._items.append((text, userData))
+        if self._current_index == -1:
+            self._current_index = 0
+            self._refresh_display_text()
+        self.updateGeometry()
+
+    def clear(self):
+        self._items.clear()
+        self._current_index = -1
+        self.setText("")
+        self.updateGeometry()
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def currentIndex(self) -> int:
+        return self._current_index
+
+    def currentData(self):
+        if 0 <= self._current_index < len(self._items):
+            return self._items[self._current_index][1]
+        return None
+
+    def currentText(self) -> str:
+        if 0 <= self._current_index < len(self._items):
+            return self._items[self._current_index][0]
+        return ""
+
+    def findData(self, data) -> int:
+        for idx, (_, item_data) in enumerate(self._items):
+            if item_data == data:
+                return idx
+        return -1
+
+    def setItemText(self, index: int, text: str):
+        if 0 <= index < len(self._items):
+            _, data = self._items[index]
+            self._items[index] = (text, data)
+            if index == self._current_index:
+                self._refresh_display_text()
+            self.updateGeometry()
+
+    def setCurrentIndex(self, index: int):
+        if 0 <= index < len(self._items) and index != self._current_index:
+            self._current_index = index
+            self._refresh_display_text()
+            self.currentIndexChanged.emit(index)
+        elif 0 <= index < len(self._items):
+            self._refresh_display_text()
+
+    def _refresh_display_text(self):
+        raw = self.currentText()
+        avail = max(40, self.width() - 45) if self.width() > 60 else 220
+        fm = QFontMetrics(self.font())
+        self.setText(fm.elidedText(raw, Qt.ElideRight, avail))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._refresh_display_text()
+
+    def _toggle_popup(self):
+        if self._is_open:
+            self._popup.hide()
+            return
+        if (time.monotonic() - self._last_closed_ts) < 0.18:
+            return
+        if not self._items:
+            return
+
+        self._popup.populate(self._items, self._current_index, self.width())
+
+        global_tl = self.mapToGlobal(QPoint(0, 0))
+        screen = QApplication.screenAt(global_tl) or QApplication.primaryScreen()
+        avail_geo = screen.availableGeometry() if screen else QRectF(0, 0, 1920, 1080).toRect()
+
+        # _ModernComboPopup kenarlarında 6px şeffaf gölge boşluğu vardır
+        margin_l = 6
+        margin_t = 6
+        popup_w = self._popup.width()
+        popup_h = self._popup.height()
+
+        target_x = global_tl.x() - margin_l
+        if target_x + popup_w > avail_geo.right() - 4:
+            target_x = avail_geo.right() - popup_w - 4
+        target_x = max(avail_geo.left() + 4, target_x)
+
+        below_y = global_tl.y() + self.height() + 4 - margin_t
+        if below_y + popup_h <= avail_geo.bottom() - 4:
+            target_y = below_y
+        else:
+            target_y = max(avail_geo.top() + 4, global_tl.y() - popup_h + 6)
+
+        self._is_open = True
+        self._sync_button_style()
+        self._popup.move(target_x, target_y)
+        self._popup.show()
+        self._popup.raise_()
+        self.update()
+
+    def _on_popup_chosen(self, idx: int):
+        self.setCurrentIndex(idx)
+
+    def _on_popup_closed(self):
+        self._is_open = False
+        self._last_closed_ts = time.monotonic()
+        self._sync_button_style()
+        self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+
+        chevron_color = QColor("#60A5FA") if self._is_open else QColor("#94A3B8")
+        pen = QPen(chevron_color, 1.7, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+        painter.setPen(pen)
+
+        cx = self.width() - 16.0
+        cy = self.height() / 2.0
+        if self._is_open:
+            painter.drawPolyline([
+                QPointF(cx - 4.0, cy + 2.0),
+                QPointF(cx, cy - 2.0),
+                QPointF(cx + 4.0, cy + 2.0),
+            ])
+        else:
+            painter.drawPolyline([
+                QPointF(cx - 4.0, cy - 2.0),
+                QPointF(cx, cy + 2.0),
+                QPointF(cx + 4.0, cy - 2.0),
+            ])
+        painter.end()
 
 
 def load_brand_pixmap(size: int) -> QPixmap:
@@ -377,7 +703,6 @@ class AnnotationCard(QFrame):
         layout.setContentsMargins(10, 8, 8, 9)
         layout.setSpacing(6)
 
-        # Üst satır: Sayfa etiketi + Düzenle / Sil butonları
         top_row = QHBoxLayout()
         top_row.setContentsMargins(0, 0, 0, 0)
         top_row.setSpacing(4)
@@ -509,9 +834,8 @@ class TtsPlayerBar(QFrame):
         status_col.addWidget(self.lbl_status)
         status_col.addWidget(self.progress)
 
-        self.voice_combo = QComboBox()
-        self.voice_combo.setObjectName("SortCombo")
-        self.voice_combo.setFixedWidth(172)
+        self.voice_combo = ModernComboBox()
+        self.voice_combo.setFixedWidth(182)
         for v in TTS_VOICES:
             self.voice_combo.addItem(v["label"], v["id"])
         cur_v = self.voice_combo.findData(self.settings.get("tts_voice", "tr-TR-EmelNeural"))
@@ -521,9 +845,8 @@ class TtsPlayerBar(QFrame):
             lambda: self.voice_changed.emit(self.voice_combo.currentData())
         )
 
-        self.speed_combo = QComboBox()
-        self.speed_combo.setObjectName("SortCombo")
-        self.speed_combo.setFixedWidth(82)
+        self.speed_combo = ModernComboBox()
+        self.speed_combo.setFixedWidth(88)
         for sp in self.SPEEDS:
             self.speed_combo.addItem(f"{sp:.2f}x".rstrip("0").rstrip(".") + "x", sp)
         cur_s = self.speed_combo.findData(self.settings.get("tts_speed", 1.0))

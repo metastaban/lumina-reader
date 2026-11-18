@@ -162,8 +162,8 @@ QPushButton#IconToolBtn:checked {
     border: 1px solid rgba(59, 130, 246, 0.3);
 }
 
-/* --- GİRDİLER (INPUT & COMBOBOX) --- */
-QLineEdit#SearchInput, QComboBox#SortCombo, QLineEdit#LibMiniSearch {
+/* --- GİRDİLER (INPUT & MODERN DROPDOWN) --- */
+QLineEdit#SearchInput, QLineEdit#LibMiniSearch {
     background-color: #12141C;
     color: #F4F4F5;
     border: 1px solid rgba(255, 255, 255, 0.06);
@@ -172,19 +172,68 @@ QLineEdit#SearchInput, QComboBox#SortCombo, QLineEdit#LibMiniSearch {
     padding: 7px 14px;
     font-size: 12.5px;
 }
-QLineEdit#SearchInput:focus, QComboBox#SortCombo:focus, QLineEdit#LibMiniSearch:focus {
+QLineEdit#SearchInput:focus, QLineEdit#LibMiniSearch:focus {
     border: 1px solid #3B82F6;
     background-color: #161922;
 }
+
+QComboBox, QComboBox#SortCombo, QComboBox#ModernCombo {
+    background-color: #12141C;
+    color: #F4F4F5;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-top: 1px solid rgba(255, 255, 255, 0.11);
+    border-radius: 8px;
+    padding: 7px 32px 7px 13px;
+    font-size: 12.5px;
+    font-weight: 500;
+}
+QComboBox:hover, QComboBox#SortCombo:hover, QComboBox#ModernCombo:hover {
+    background-color: #171A24;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+}
+QComboBox:focus, QComboBox:on, QComboBox#ModernCombo:focus, QComboBox#ModernCombo:on {
+    border: 1px solid rgba(59, 130, 246, 0.65);
+    background-color: #161922;
+}
 QComboBox::drop-down {
-    border: none;
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
     width: 28px;
+    border: none;
+    background: transparent;
+}
+QComboBox::down-arrow {
+    image: none;
+    border: none;
+    width: 0px;
+    height: 0px;
 }
 QComboBox QAbstractItemView {
-    background-color: #161922;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 6px;
+    background-color: #141722;
+    color: #E4E6EB;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 10px;
+    padding: 5px;
     outline: none;
+    selection-background-color: transparent;
+}
+QComboBox QAbstractItemView::item {
+    min-height: 30px;
+    padding: 4px 12px;
+    margin: 1px 0px;
+    border-radius: 6px;
+    color: #CBD5E1;
+    font-size: 12.5px;
+    font-weight: 500;
+}
+QComboBox QAbstractItemView::item:hover {
+    background-color: rgba(255, 255, 255, 0.07);
+    color: #F8FAFC;
+}
+QComboBox QAbstractItemView::item:selected {
+    background-color: rgba(37, 99, 235, 0.22);
+    color: #93C5FD;
+    font-weight: 600;
 }
 
 /* --- KİTAP KARTLARI & VİTRİN --- */
@@ -331,25 +380,25 @@ QPushButton#SegmentBtn:checked {
 
 /* --- MENÜLER VE TOOLTIP --- */
 QMenu {
-    background-color: #161922;
+    background-color: #141722;
     color: #E4E6EB;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 8px;
-    padding: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    padding: 5px;
 }
 QMenu::item {
     padding: 7px 20px 7px 12px;
-    border-radius: 5px;
+    border-radius: 6px;
     font-size: 12.5px;
 }
 QMenu::item:selected {
-    background-color: rgba(59, 130, 246, 0.15);
+    background-color: rgba(59, 130, 246, 0.18);
     color: #93C5FD;
 }
 QMenu::separator {
     height: 1px;
-    background-color: rgba(255, 255, 255, 0.05);
-    margin: 4px 0px;
+    background-color: rgba(255, 255, 255, 0.06);
+    margin: 4px 6px;
 }
 QToolTip {
     background-color: #1E222D;

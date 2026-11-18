@@ -1,7 +1,7 @@
 import os
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFileDialog,
-    QScrollArea, QGridLayout, QFrame, QLineEdit, QComboBox, QProgressBar,
+    QScrollArea, QGridLayout, QFrame, QLineEdit, QProgressBar,
     QMessageBox, QMenu, QGraphicsDropShadowEffect
 )
 from PySide6.QtGui import QCursor, QPixmap, QPainter, QPainterPath, QColor, QAction
@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt, Signal, QThreadPool, QEvent, QTimer, QRectF
 from ui.book_card import BookCard
 from ui.components import (
     load_svg_icon, BufferingView, load_brand_pixmap,
-    AddLibraryDialog, RenameLibraryDialog
+    AddLibraryDialog, RenameLibraryDialog, ModernComboBox
 )
 from workers.pdf_worker import MultiLibraryScanWorker
 from config.i18n import t, Translator
@@ -438,11 +438,10 @@ class LibraryView(QWidget):
         self.search_input.addAction(search_act, QLineEdit.LeadingPosition)
         self.search_input.textChanged.connect(self._apply_filters)
 
-        self.sort_combo = QComboBox()
+        self.sort_combo = ModernComboBox()
         self.sort_combo.addItem(t("library.sort.recent"), "recent")
         self.sort_combo.addItem(t("library.sort.title"), "title")
         self.sort_combo.addItem(t("library.sort.progress"), "progress")
-        self.sort_combo.setObjectName("SortCombo")
         saved_sort = self.settings.get("sort_by", "recent")
         sort_idx = self.sort_combo.findData(saved_sort)
         if sort_idx >= 0:

@@ -1,13 +1,13 @@
 import os
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame,
-    QScrollArea, QComboBox, QColorDialog, QGridLayout
+    QScrollArea, QColorDialog, QGridLayout
 )
 from PySide6.QtGui import QColor, QCursor
 from PySide6.QtCore import Qt, Signal
 from config.settings import READING_PRESETS, CACHE_DIR
 from config.i18n import SUPPORTED_LANGUAGES, detect_system_language, t
-from ui.components import load_svg_icon, SegmentedControl
+from ui.components import load_svg_icon, SegmentedControl, ModernComboBox
 
 
 class SettingsView(QWidget):
@@ -100,8 +100,7 @@ class SettingsView(QWidget):
         lang_info.addWidget(self.lbl_lang_title)
         lang_info.addWidget(self.lbl_lang_desc)
 
-        self.lang_combo = QComboBox()
-        self.lang_combo.setObjectName("SortCombo")
+        self.lang_combo = ModernComboBox()
         self.lang_combo.setFixedWidth(180)
         for code, label in SUPPORTED_LANGUAGES.items():
             self.lang_combo.addItem(label, code)
