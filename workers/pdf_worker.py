@@ -88,8 +88,19 @@ class PageRenderSignals(QObject):
 
 
 class PageRenderWorker(QRunnable):
-    def __init__(self, request_id, pdf_service, render_service, page_num, dual_page,
-                 zoom, text_color, bg_color, dpr):
+    def __init__(
+        self,
+        request_id,
+        pdf_service,
+        render_service,
+        page_num,
+        dual_page,
+        zoom,
+        text_color,
+        bg_color,
+        dpr,
+        preserve_images: bool = True,
+    ):
         super().__init__()
         self.request_id = request_id
         self.pdf_service = pdf_service
@@ -100,20 +111,111 @@ class PageRenderWorker(QRunnable):
         self.text_color = text_color
         self.bg_color = bg_color
         self.dpr = dpr
+        self.preserve_images = preserve_images
         self.signals = PageRenderSignals()
 
     def run(self):
         left_img = self.render_service.render_page_image(
-            self.pdf_service, self.page_num, self.zoom,
-            self.text_color, self.bg_color, self.dpr
+            self.pdf_service,
+            self.page_num,
+            self.zoom,
+            self.text_color,
+            self.bg_color,
+            self.dpr,
+            preserve_images=self.preserve_images,
         )
         right_img = None
         if self.dual_page and (self.page_num + 1) < self.pdf_service.page_count:
             right_img = self.render_service.render_page_image(
-                self.pdf_service, self.page_num + 1, self.zoom,
-                self.text_color, self.bg_color, self.dpr
+                self.pdf_service,
+                self.page_num + 1,
+                self.zoom,
+                self.text_color,
+                self.bg_color,
+                self.dpr,
+                preserve_images=self.preserve_images,
             )
         self.signals.rendered.emit(self.request_id, self.page_num, left_img, right_img)
+
+
+class PagePrefetchSignals(QObject):
+    # book_path, page_num, zoom, text_color, bg_color, dpr, preserve_images, qimg, words
+    prefetched = Signal(str, int, float, int, int, float, bool, object, object)
+
+
+class PagePrefetchWorker(QRunnable):
+    """Komşu sayfaları arka planda önceden işleyerek anında sayfa geçişi sağlar."""
+
+    def __init__(
+        self,
+        book_path: str,
+        pdf_service,
+        render_service,
+        page_num: int,
+        zoom: float,
+        text_color: int,
+        bg_color: int,
+        dpr: float,
+        preserve_images: bool = True,
+        need_words: bool = True,
+        cancel_check=None,
+    ):
+        super().__init__()
+        self.book_path = book_path
+        self.pdf_service = pdf_service
+        self.render_service = render_service
+        self.page_num = page_num
+        self.zoom = zoom
+        self.text_color = text_color
+        self.bg_color = bg_color
+        self.dpr = dpr
+        self.preserve_images = preserve_images
+        self.need_words = need_words
+        self.cancel_check = cancel_check
+        self.signals = PagePrefetchSignals()
+        self._cancelled = False
+
+    def cancel(self):
+        self._cancelled = True
+
+    def _is_aborted(self) -> bool:
+        return self._cancelled or bool(self.cancel_check and self.cancel_check())
+
+    def run(self):
+        if self._is_aborted():
+            return
+        if not (0 <= self.page_num < self.pdf_service.page_count):
+            return
+
+        qimg = self.render_service.render_page_image(
+            self.pdf_service,
+            self.page_num,
+            self.zoom,
+            self.text_color,
+            self.bg_color,
+            self.dpr,
+            preserve_images=self.preserve_images,
+        )
+        if self._is_aborted() or not qimg or qimg.isNull():
+            return
+
+        words = None
+        if self.need_words:
+            words = self.pdf_service.get_page_words(self.page_num)
+            if self._is_aborted():
+                return
+
+        self.signals.prefetched.emit(
+            self.book_path,
+            self.page_num,
+            self.zoom,
+            self.text_color,
+            self.bg_color,
+            self.dpr,
+            self.preserve_images,
+            qimg,
+            words,
+        )
 
 
 class BookSearchSignals(QObject):

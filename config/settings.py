@@ -54,6 +54,8 @@ class SettingsManager:
             "text_color": 0xE4E6EB,
             "bg_color": 0x12141A,
             "dual_page": False,
+            "dual_cover_page": True,     # Çift sayfada kapağı tek göster
+            "preserve_images": True,
             "fit_mode": "fit_width",
             "zoom": 1.35,
             "sort_by": "recent",

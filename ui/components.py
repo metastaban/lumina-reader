@@ -1135,6 +1135,7 @@ class AddLibraryDialog(QDialog):
             "include_subfolders": self.chk_subfolders.isChecked(),
         }]
 
+
 class RenameLibraryDialog(QDialog):
     def __init__(self, current_name: str, parent=None):
         super().__init__(parent)
@@ -1298,6 +1299,7 @@ class RemoveBookDialog(QDialog):
     @property
     def delete_from_disk(self) -> bool:
         return self.chk_delete_disk.isChecked()
+
 
 class NoteDialog(QDialog):
     def __init__(self, title: str, initial_text: str = "", quote_text: str = "", parent=None):
@@ -1495,6 +1497,8 @@ class SegmentedControl(QFrame):
 class AppearancePopover(QFrame):
     theme_changed = Signal(int, int)
     layout_changed = Signal(bool)
+    cover_page_changed = Signal(bool)
+    preserve_images_changed = Signal(bool)
     fit_mode_changed = Signal(str)
     zoom_step = Signal(float)
 
@@ -1525,6 +1529,13 @@ class AppearancePopover(QFrame):
         ])
         self.seg_layout.set_value("dual" if self.settings.get("dual_page") else "single")
         self.seg_layout.changed.connect(lambda k: self.layout_changed.emit(k == "dual"))
+
+        self.chk_cover_single = QCheckBox(t("popover.cover_single"))
+        self.chk_cover_single.setCursor(QCursor(Qt.PointingHandCursor))
+        self.chk_cover_single.setStyleSheet(MODERN_CHECKBOX_QSS)
+        self.chk_cover_single.setChecked(bool(self.settings.get("dual_cover_page", True)))
+        self.chk_cover_single.setVisible(bool(self.settings.get("dual_page", False)))
+        self.chk_cover_single.toggled.connect(self.cover_page_changed.emit)
 
         self.lbl_zoom = QLabel(t("popover.scaling"))
         self.lbl_zoom.setObjectName("PopoverSectionTitle")
@@ -1616,6 +1627,13 @@ class AppearancePopover(QFrame):
             grid.addWidget(btn, idx // 2, idx % 2)
             self.preset_buttons.append((btn, preset))
 
+        self.chk_preserve_images = QCheckBox(t("popover.preserve_images"))
+        self.chk_preserve_images.setToolTip(t("popover.preserve_images_tip"))
+        self.chk_preserve_images.setCursor(QCursor(Qt.PointingHandCursor))
+        self.chk_preserve_images.setStyleSheet(MODERN_CHECKBOX_QSS)
+        self.chk_preserve_images.setChecked(bool(self.settings.get("preserve_images", True)))
+        self.chk_preserve_images.toggled.connect(self.preserve_images_changed.emit)
+
         self.lbl_custom = QLabel(t("popover.custom_colors"))
         self.lbl_custom.setObjectName("PopoverSectionTitle")
 
@@ -1634,11 +1652,13 @@ class AppearancePopover(QFrame):
 
         layout.addWidget(self.lbl_layout)
         layout.addWidget(self.seg_layout)
+        layout.addWidget(self.chk_cover_single)
         layout.addWidget(self.lbl_zoom)
         layout.addLayout(fit_row)
         layout.addWidget(zoom_wrap)
         layout.addWidget(self.lbl_themes)
         layout.addLayout(grid)
+        layout.addWidget(self.chk_preserve_images)
         layout.addWidget(self.lbl_custom)
         layout.addLayout(custom_row)
 
@@ -1672,6 +1692,7 @@ class AppearancePopover(QFrame):
     def retranslate_ui(self):
         self.lbl_layout.setText(t("popover.layout"))
         self.seg_layout.set_labels({"single": t("popover.single"), "dual": t("popover.dual")})
+        self.chk_cover_single.setText(t("popover.cover_single"))
         self.lbl_zoom.setText(t("popover.scaling"))
         self.btn_fit_page.setText(f" {t('popover.fit_page')}")
         self.btn_fit_width.setText(f" {t('popover.fit_width')}")
@@ -1679,15 +1700,28 @@ class AppearancePopover(QFrame):
         self.btn_plus.setToolTip(t("popover.zoom_in"))
         self.lbl_themes.setText(t("popover.themes"))
         self._sync_preset_styles()
+        self.chk_preserve_images.setText(t("popover.preserve_images"))
+        self.chk_preserve_images.setToolTip(t("popover.preserve_images_tip"))
         self.lbl_custom.setText(t("popover.custom_colors"))
         self.btn_bg_color.setText(t("popover.bg_color"))
         self.btn_fg_color.setText(t("popover.fg_color"))
 
     def sync_state(self):
         fit = self.settings.get("fit_mode")
+        is_dual = bool(self.settings.get("dual_page", False))
         self.btn_fit_page.setChecked(fit == "fit_page")
         self.btn_fit_width.setChecked(fit == "fit_width")
-        self.seg_layout.set_value("dual" if self.settings.get("dual_page") else "single")
+        self.seg_layout.set_value("dual" if is_dual else "single")
+
+        self.chk_cover_single.blockSignals(True)
+        self.chk_cover_single.setChecked(bool(self.settings.get("dual_cover_page", True)))
+        self.chk_cover_single.setVisible(is_dual)
+        self.chk_cover_single.blockSignals(False)
+
+        self.chk_preserve_images.blockSignals(True)
+        self.chk_preserve_images.setChecked(bool(self.settings.get("preserve_images", True)))
+        self.chk_preserve_images.blockSignals(False)
+
         self.lbl_zoom_val.setText(f"%{round(self.settings.get('zoom', 1.35) * 100)}")
         self._sync_preset_styles()
 
@@ -1712,6 +1746,8 @@ class AppearancePopover(QFrame):
         """
         self.btn_bg_color.setStyleSheet(swatch_qss.format(swatch=bg_hex))
         self.btn_fg_color.setStyleSheet(swatch_qss.format(swatch=fg_hex))
+        if self.isVisible():
+            self.adjustSize()
 
     def _pick_bg(self):
         cur = QColor(f"#{self.settings.get('bg_color'):06x}")

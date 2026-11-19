@@ -19,7 +19,7 @@ from ui.components import (
     load_svg_icon, AppearancePopover, SelectionToolbar, NoteDialog,
     TtsPlayerBar, SearchOverlayBar, AnnotationCard
 )
-from workers.pdf_worker import PageRenderWorker, BookSearchWorker
+from workers.pdf_worker import PageRenderWorker, BookSearchWorker, PagePrefetchWorker
 from workers.tts_worker import TtsSynthesizeWorker
 
 
@@ -629,6 +629,8 @@ class ReaderView(QWidget):
         self._fs_hud_timer.setInterval(2500)
         self._fs_hud_timer.timeout.connect(self._hide_fullscreen_hud)
 
+        self._active_prefetch_workers = []
+
         self.audio_output = QAudioOutput(self)
         self.audio_output.setVolume(1.0)
         self.media_player = QMediaPlayer(self)
@@ -992,6 +994,8 @@ class ReaderView(QWidget):
         self.popover = AppearancePopover(self.settings, self)
         self.popover.theme_changed.connect(self._on_theme_changed)
         self.popover.layout_changed.connect(self._on_layout_changed)
+        self.popover.cover_page_changed.connect(self._on_cover_page_changed)
+        self.popover.preserve_images_changed.connect(self._on_preserve_images_changed)
         self.popover.fit_mode_changed.connect(self._on_fit_mode_changed)
         self.popover.zoom_step.connect(self.step_zoom)
 
@@ -1052,7 +1056,10 @@ class ReaderView(QWidget):
         sb_w = self.canvas.verticalScrollBar().width() if self.canvas.verticalScrollBar().isVisible() else 0
         edge_zone = 96
 
-        step = 2 if self.settings.get("dual_page") else 1
+        is_dual = self.settings.get("dual_page", False)
+        is_cover_single = self.settings.get("dual_cover_page", True)
+        step = 2 if (is_dual and not (is_cover_single and self.current_page == 0)) else 1
+
         can_prev = self.current_page > 0
         can_next = (self.current_page + step) < total
 
@@ -1470,7 +1477,7 @@ class ReaderView(QWidget):
             self._clear_tts_word_highlights()
 
     # =========================================================================
-    # SAYFA ÇİZİMİ, SEÇİM VE SAĞ TIK MENÜSÜ
+    # SAYFA ÇİZİMİ, ÖNBELLEK, SEÇİM VE SAĞ TIK MENÜSÜ
     # =========================================================================
     def _create_sheet_label(self):
         sheet = PageSheetLabel()
@@ -1666,6 +1673,20 @@ class ReaderView(QWidget):
             load_svg_icon("columns", "#60A5FA" if dual else "#E4E6EB", 14),
             t("ctx.to_single") if dual else t("ctx.to_dual")
         )
+        if dual:
+            cover_single = self.settings.get("dual_cover_page", True)
+            act_cov_single = menu.addAction(
+                load_svg_icon("book-open", "#60A5FA" if cover_single else "#E4E6EB", 14),
+                t("ctx.cover_single")
+            )
+        else:
+            act_cov_single = None
+
+        preserve_imgs = self.settings.get("preserve_images", True)
+        act_preserve = menu.addAction(
+            load_svg_icon("image", "#60A5FA" if preserve_imgs else "#E4E6EB", 14),
+            t("ctx.preserve_images")
+        )
 
         fit_menu = menu.addMenu(t("ctx.scaling"))
         act_fit_w = fit_menu.addAction(t("popover.fit_width"))
@@ -1712,6 +1733,10 @@ class ReaderView(QWidget):
             self._add_note_to_page(target_page)
         elif chosen == act_dual:
             self._on_layout_changed(not dual)
+        elif chosen == act_cov_single:
+            self._on_cover_page_changed(not cover_single)
+        elif chosen == act_preserve:
+            self._on_preserve_images_changed(not preserve_imgs)
         elif chosen == act_fit_w:
             self._on_fit_mode_changed("fit_width")
         elif chosen == act_fit_p:
@@ -1821,6 +1846,7 @@ class ReaderView(QWidget):
         self.stop_tts()
         self.close_book_search_if_open()
         self._cancel_active_search_worker()
+        self._cancel_active_prefetch_workers()
         self.tts_prefetch_cache.clear()
         self.current_path = file_path
         self._clear_all_selections()
@@ -1829,8 +1855,13 @@ class ReaderView(QWidget):
 
         state = self.settings.get_book_state(file_path)
         self.current_page = min(state.get("page", 0), max(0, total - 1))
+
         if self.settings.get("dual_page"):
-            self.current_page -= self.current_page % 2
+            if self.settings.get("dual_cover_page", True):
+                if self.current_page > 0 and self.current_page % 2 == 0:
+                    self.current_page -= 1
+            else:
+                self.current_page -= self.current_page % 2
 
         self.full_book_title = state.get("title") or os.path.splitext(os.path.basename(file_path))[0]
         self._refresh_elided_title()
@@ -1841,7 +1872,6 @@ class ReaderView(QWidget):
         self.btn_dual.setChecked(self.settings.get("dual_page", False))
 
         self._populate_toc()
-
         self._refresh_annotations_drawer()
         self.request_render()
         self.canvas.setFocus()
@@ -1883,8 +1913,11 @@ class ReaderView(QWidget):
         avail_w = max(240, vp.width() - 50)
         avail_h = max(200, vp.height() - 50)
 
-        dual = self.settings.get("dual_page", False)
-        target_w = (avail_w - 20) / 2.0 if dual else avail_w
+        is_dual = self.settings.get("dual_page", False)
+        is_cover_single = self.settings.get("dual_cover_page", True)
+
+        show_dual_canvas = is_dual and not (is_cover_single and self.current_page == 0)
+        target_w = (avail_w - 20) / 2.0 if show_dual_canvas else avail_w
 
         mode = self.settings.get("fit_mode", "fit_width")
         if mode == "fit_width":
@@ -1903,16 +1936,24 @@ class ReaderView(QWidget):
         self.cache_service.put_page_words(self.current_path, page_num, words)
         return words
 
+    def _cancel_active_prefetch_workers(self):
+        for w in self._active_prefetch_workers:
+            w.cancel()
+        self._active_prefetch_workers.clear()
+
     def request_render(self):
         if self.pdf_service.page_count == 0:
             return
 
         self._clear_all_selections()
+        self._cancel_active_prefetch_workers()
         zoom = self._compute_zoom()
         self.settings.set("zoom", zoom, autosave=False)
         self.popover.sync_state()
 
-        dual = self.settings.get("dual_page", False)
+        is_dual = self.settings.get("dual_page", False)
+        is_cover_single = self.settings.get("dual_cover_page", True)
+        preserve = self.settings.get("preserve_images", True)
         fg = self.settings.get("text_color")
         bg = self.settings.get("bg_color")
         dpr = self.devicePixelRatioF()
@@ -1929,21 +1970,25 @@ class ReaderView(QWidget):
 
         self.settings.update_book_progress(self.current_path, self.current_page, total)
 
-        key_l = (self.current_path, self.current_page, zoom, fg, bg, dpr)
+        left_p = self.current_page
+        show_dual_canvas = is_dual and not (is_cover_single and left_p == 0)
+
+        key_l = (self.current_path, left_p, zoom, fg, bg, dpr, preserve)
         cached_l = self.cache_service.get_page_pixmap(key_l)
         cached_r = None
-        if dual and (self.current_page + 1) < total:
-            key_r = (self.current_path, self.current_page + 1, zoom, fg, bg, dpr)
+
+        if show_dual_canvas and (left_p + 1) < total:
+            key_r = (self.current_path, left_p + 1, zoom, fg, bg, dpr, preserve)
             cached_r = self.cache_service.get_page_pixmap(key_r)
 
-        if cached_l and (not dual or (self.current_page + 1) >= total or cached_r):
+        if cached_l and (not show_dual_canvas or (left_p + 1) >= total or cached_r):
             self._apply_pixmaps(cached_l, cached_r)
             return
 
         self.render_request_id += 1
         worker = PageRenderWorker(
             self.render_request_id, self.pdf_service, self.render_service,
-            self.current_page, dual, zoom, fg, bg, dpr
+            left_p, show_dual_canvas, zoom, fg, bg, dpr, preserve_images=preserve
         )
         worker.signals.rendered.connect(self._on_page_rendered)
         self.thread_pool.start(worker)
@@ -1956,13 +2001,14 @@ class ReaderView(QWidget):
         zoom = round(self.settings.get("zoom", 1.35), 3)
         fg = self.settings.get("text_color")
         bg = self.settings.get("bg_color")
+        preserve = self.settings.get("preserve_images", True)
 
         left_px = QPixmap()
         if left_img and not left_img.isNull():
             left_img.setDevicePixelRatio(dpr)
             left_px = QPixmap.fromImage(left_img)
             self.cache_service.put_page_pixmap(
-                (self.current_path, page_num, zoom, fg, bg, dpr), left_px
+                (self.current_path, page_num, zoom, fg, bg, dpr, preserve), left_px
             )
 
         right_px = None
@@ -1970,13 +2016,16 @@ class ReaderView(QWidget):
             right_img.setDevicePixelRatio(dpr)
             right_px = QPixmap.fromImage(right_img)
             self.cache_service.put_page_pixmap(
-                (self.current_path, page_num + 1, zoom, fg, bg, dpr), right_px
+                (self.current_path, page_num + 1, zoom, fg, bg, dpr, preserve), right_px
             )
 
         self._apply_pixmaps(left_px, right_px)
 
     def _apply_pixmaps(self, left_px: QPixmap, right_px):
         zoom = self.settings.get("zoom", 1.35)
+        is_dual = self.settings.get("dual_page", False)
+        is_cover_single = self.settings.get("dual_cover_page", True)
+
         ann = self.settings.get_book_annotations(self.current_path)
         all_hls = ann.get("highlights", [])
         bms = set(ann.get("bookmarks", []))
@@ -1986,7 +2035,9 @@ class ReaderView(QWidget):
         left_hls = [h for h in all_hls if h.get("page") == lp]
         self.lbl_left_page.set_page_data(left_px, lp, zoom, left_words, left_hls, lp in bms)
 
-        if self.settings.get("dual_page") and right_px and not right_px.isNull():
+        show_dual_canvas = is_dual and not (is_cover_single and lp == 0)
+
+        if show_dual_canvas and right_px and not right_px.isNull():
             rp = lp + 1
             right_words = self._get_words_cached(rp)
             right_hls = [h for h in all_hls if h.get("page") == rp]
@@ -1999,6 +2050,74 @@ class ReaderView(QWidget):
         self.canvas.verticalScrollBar().setValue(0)
         QTimer.singleShot(0, self._position_floating_overlays)
 
+        self._queue_neighbor_prefetch(lp, show_dual_canvas)
+
+    # -------------------------------------------------------------------------
+    # ÖN YÜKLEME (PREFETCH) MANTIĞI
+    # -------------------------------------------------------------------------
+    def _queue_neighbor_prefetch(self, left_p: int, show_dual_canvas: bool):
+        total = self.pdf_service.page_count
+        step = 2 if show_dual_canvas else 1
+        visible_pages = {left_p}
+        if show_dual_canvas and left_p + 1 < total:
+            visible_pages.add(left_p + 1)
+
+        targets = []
+        is_dual = self.settings.get("dual_page", False)
+        is_cover_single = self.settings.get("dual_cover_page", True)
+
+        prev_p = left_p - 1
+        if is_dual and is_cover_single and prev_p == 0:
+            targets.append(prev_p)
+        elif is_dual and prev_p > 0:
+            targets.append(prev_p - 1)
+            targets.append(prev_p)
+        elif not is_dual and prev_p >= 0:
+            targets.append(prev_p)
+
+        next_p = left_p + step
+        if is_dual and is_cover_single and left_p == 0:
+            targets.append(next_p)
+            targets.append(next_p + 1)
+        elif is_dual and next_p < total:
+            targets.append(next_p)
+            if next_p + 1 < total:
+                targets.append(next_p + 1)
+        elif not is_dual and next_p < total:
+            targets.append(next_p)
+
+        zoom = self.settings.get("zoom", 1.35)
+        fg = self.settings.get("text_color")
+        bg = self.settings.get("bg_color")
+        dpr = self.devicePixelRatioF()
+        preserve = self.settings.get("preserve_images", True)
+
+        for p in targets:
+            if p in visible_pages or not (0 <= p < total):
+                continue
+            key = (self.current_path, p, zoom, fg, bg, dpr, preserve)
+            if self.cache_service.get_page_pixmap(key) is None:
+                worker = PagePrefetchWorker(
+                    self.current_path, self.pdf_service, self.render_service,
+                    p, zoom, fg, bg, dpr, preserve_images=preserve, need_words=True
+                )
+                worker.signals.prefetched.connect(self._on_page_prefetched)
+                self._active_prefetch_workers.append(worker)
+                self.thread_pool.start(worker)
+
+    def _on_page_prefetched(self, path, page_num, zoom, fg, bg, dpr, preserve, qimg, words):
+        if path != self.current_path:
+            return
+        if words is not None:
+            self.cache_service.put_page_words(path, page_num, words)
+        if qimg and not qimg.isNull():
+            qimg.setDevicePixelRatio(dpr)
+            pix = QPixmap.fromImage(qimg)
+            self.cache_service.put_page_pixmap((path, page_num, zoom, fg, bg, dpr, preserve), pix)
+
+    # -------------------------------------------------------------------------
+    # GÖRÜNÜM VE YERLEŞİM DEĞİŞİKLİKLERİ
+    # -------------------------------------------------------------------------
     def _sync_active_chapter_ui(self):
         active_title = ""
         for p0, title, _ in self._flat_toc_nodes:
@@ -2024,7 +2143,7 @@ class ReaderView(QWidget):
             self.toc_tree.blockSignals(True)
             self.toc_tree.setCurrentItem(best_item)
             self.toc_tree.blockSignals(False)
-
+    
     def _open_appearance_popover(self):
         self.popover.sync_state()
         pos = self.btn_appearance.mapToGlobal(
@@ -2040,15 +2159,35 @@ class ReaderView(QWidget):
         self._apply_reading_surface()
         self.request_render()
 
-    def _on_layout_changed(self, dual):
+    def _on_layout_changed(self, dual: bool):
         self.settings.set("dual_page", dual)
         self.btn_dual.setChecked(dual)
         if dual:
-            self.current_page -= self.current_page % 2
+            if self.settings.get("dual_cover_page", True):
+                if self.current_page > 0 and self.current_page % 2 == 0:
+                    self.current_page -= 1
+            else:
+                self.current_page -= self.current_page % 2
+        self.popover.sync_state()
         self.request_render()
 
     def _toggle_dual_page(self):
         self._on_layout_changed(self.btn_dual.isChecked())
+
+    def _on_cover_page_changed(self, enabled: bool):
+        self.settings.set("dual_cover_page", enabled)
+        if self.settings.get("dual_page", False):
+            if enabled:
+                if self.current_page > 0 and self.current_page % 2 == 0:
+                    self.current_page -= 1
+            else:
+                self.current_page -= self.current_page % 2
+            self.request_render()
+
+    def _on_preserve_images_changed(self, enabled: bool):
+        self.settings.set("preserve_images", enabled)
+        self.cache_service.clear_pages()
+        self.request_render()
 
     def _on_fit_mode_changed(self, mode):
         self.settings.set("fit_mode", mode)
@@ -2074,18 +2213,42 @@ class ReaderView(QWidget):
             return
         target = max(0, min(total - 1, target_0based))
         if self.settings.get("dual_page"):
-            target -= target % 2
+            if self.settings.get("dual_cover_page", True):
+                if target > 0 and target % 2 == 0:
+                    target -= 1
+            else:
+                target -= target % 2
         self.current_page = target
         self.request_render()
 
     def prev_page(self):
-        step = 2 if self.settings.get("dual_page") else 1
+        is_dual = self.settings.get("dual_page", False)
+        is_cover_single = self.settings.get("dual_cover_page", True)
+
+        if is_dual:
+            if is_cover_single and self.current_page == 1:
+                step = 1
+            else:
+                step = 2
+        else:
+            step = 1
+
         if self.current_page > 0:
             self.current_page = max(0, self.current_page - step)
             self.request_render()
 
     def next_page(self):
-        step = 2 if self.settings.get("dual_page") else 1
+        is_dual = self.settings.get("dual_page", False)
+        is_cover_single = self.settings.get("dual_cover_page", True)
+
+        if is_dual:
+            if is_cover_single and self.current_page == 0:
+                step = 1
+            else:
+                step = 2
+        else:
+            step = 1
+
         if self.current_page + step < self.pdf_service.page_count:
             self.current_page += step
             self.request_render()
@@ -2116,6 +2279,7 @@ class ReaderView(QWidget):
         self.stop_tts()
         self.close_book_search_if_open()
         self._cancel_active_search_worker()
+        self._cancel_active_prefetch_workers()
         self._clear_all_selections()
         self.pdf_service.close_document()
         self.back_to_library.emit()
