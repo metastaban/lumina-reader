@@ -3,7 +3,7 @@ import re
 import time
 from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QLabel,
-    QGraphicsDropShadowEffect, QPushButton, QMenu, QWidget
+    QPushButton, QMenu, QWidget
 )
 from PySide6.QtGui import (
     QColor, QCursor, QPixmap, QPainter, QPainterPath,
@@ -135,6 +135,10 @@ class CoverArtwork(QWidget):
 class BookCard(QFrame):
     clicked = Signal(str)
     favorite_toggled = Signal(str)
+    mark_completed_requested = Signal(str)
+    reset_progress_requested = Signal(str)
+    reveal_requested = Signal(str)
+    remove_requested = Signal(str)
 
     CARD_W = 196
     CARD_H = 354
@@ -155,6 +159,7 @@ class BookCard(QFrame):
         self.setObjectName("BookCard")
         self.setFixedSize(self.CARD_W, self.CARD_H)
         self.setCursor(QCursor(Qt.PointingHandCursor))
+        self.setContextMenuPolicy(Qt.DefaultContextMenu)
         self._build_ui(cover_pixmap)
         self.update_state(book_state)
         self.set_favorite(is_favorite)
@@ -233,18 +238,14 @@ class BookCard(QFrame):
 
         # 1. Standart Kapak Görseli
         self.cover_art = CoverArtwork(cover_pixmap, self.display_title)
-
-        shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(20)
-        shadow.setOffset(0, 7)
-        shadow.setColor(QColor(0, 0, 0, 155))
-        self.cover_art.setGraphicsEffect(shadow)
+        self.cover_art.setContextMenuPolicy(Qt.NoContextMenu)
 
         # 2. Kitap Adı (2 satır sabit yükseklik)
         self.lbl_title = QLabel()
         self.lbl_title.setObjectName("CardTitle")
         self.lbl_title.setFixedHeight(36)
         self.lbl_title.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        self.lbl_title.setContextMenuPolicy(Qt.NoContextMenu)
         title_font = QFont("Segoe UI Variable", 9, QFont.DemiBold)
         title_font.setPixelSize(12)
         self.lbl_title.setFont(title_font)
@@ -257,6 +258,7 @@ class BookCard(QFrame):
         self.lbl_author = QLabel()
         self.lbl_author.setFixedHeight(17)
         self.lbl_author.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.lbl_author.setContextMenuPolicy(Qt.NoContextMenu)
         self.lbl_author.setStyleSheet("color: #8E929F; font-size: 11px; font-weight: 400;")
         author_fm = QFontMetrics(self.lbl_author.font())
         elided_author = author_fm.elidedText(self.display_author, Qt.ElideRight, self.INNER_W) if self.display_author else ""
@@ -270,7 +272,9 @@ class BookCard(QFrame):
         footer.setSpacing(4)
 
         self.lbl_badge = QLabel()
+        self.lbl_badge.setContextMenuPolicy(Qt.NoContextMenu)
         self.lbl_pages = QLabel()
+        self.lbl_pages.setContextMenuPolicy(Qt.NoContextMenu)
         self.lbl_pages.setStyleSheet("color: #64748B; font-size: 11px; font-weight: 500;")
 
         footer.addWidget(self.lbl_badge)
@@ -290,6 +294,7 @@ class BookCard(QFrame):
         self.btn_fav.setFixedSize(28, 28)
         self.btn_fav.setGeometry(12 + self.INNER_W - 28 - 8, 12 + 8, 28, 28)
         self.btn_fav.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_fav.setContextMenuPolicy(Qt.NoContextMenu)
         self.btn_fav.clicked.connect(lambda: self.favorite_toggled.emit(self.file_path))
         self.btn_fav.raise_()
 
@@ -402,14 +407,85 @@ class BookCard(QFrame):
         self._sync_fav_visibility_and_style()
         super().leaveEvent(event)
 
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+
+        cx, cy = 12.0, 12.0
+        cw, ch = float(self.INNER_W), float(CoverArtwork.COVER_H)
+        for spread, y_off, alpha in ((6.0, 8.0, 28), (4.0, 6.0, 42), (2.0, 4.0, 58), (0.5, 2.0, 75)):
+            painter.setBrush(QColor(0, 0, 0, alpha))
+            painter.drawRoundedRect(
+                QRectF(cx - spread, cy + y_off - spread * 0.5, cw + spread * 2.0, ch + spread * 1.5),
+                CoverArtwork.RADIUS + spread * 0.5,
+                CoverArtwork.RADIUS + spread * 0.5
+            )
+        painter.end()
+
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
             self.clicked.emit(self.file_path)
+        else:
+            super().mousePressEvent(event)
 
     def contextMenuEvent(self, event):
         menu = QMenu(self)
-        action_text = t("card.fav_remove") if self.is_favorite else t("card.fav_add")
-        action = menu.addAction(action_text)
+
+        total = max(1, self.meta.get("total_pages", 1))
+        page = self.book_state.get("page", 0)
+        is_completed = (page >= total - 1 and total > 1)
+
+        act_open = menu.addAction(
+            load_svg_icon("book-open", "#60A5FA", 14),
+            t("card.ctx.open")
+        )
+        fav_text = t("card.fav_remove") if self.is_favorite else t("card.fav_add")
+        fav_icon = "star" if self.is_favorite else "star-filled"
+        act_fav = menu.addAction(
+            load_svg_icon(fav_icon, "#FBBF24", 14),
+            fav_text
+        )
+
+        menu.addSeparator()
+
+        act_complete = menu.addAction(
+            load_svg_icon("check-circle", "#34D399", 14),
+            t("card.ctx.mark_finished")
+        )
+        act_complete.setEnabled(not is_completed)
+
+        act_reset = menu.addAction(
+            load_svg_icon("rotate-ccw", "#94A3B8", 14),
+            t("card.ctx.reset_progress")
+        )
+        act_reset.setEnabled(page > 0)
+
+        menu.addSeparator()
+
+        act_reveal = menu.addAction(
+            load_svg_icon("external-link", "#E4E6EB", 14),
+            t("card.ctx.reveal")
+        )
+        act_remove = menu.addAction(
+            load_svg_icon("trash", "#F87171", 14),
+            t("card.ctx.remove")
+        )
+
         chosen = menu.exec(event.globalPos())
-        if chosen == action:
+        if not chosen:
+            return
+
+        if chosen == act_open:
+            self.clicked.emit(self.file_path)
+        elif chosen == act_fav:
             self.favorite_toggled.emit(self.file_path)
+        elif chosen == act_complete:
+            self.mark_completed_requested.emit(self.file_path)
+        elif chosen == act_reset:
+            self.reset_progress_requested.emit(self.file_path)
+        elif chosen == act_reveal:
+            self.reveal_requested.emit(self.file_path)
+        elif chosen == act_remove:
+            self.remove_requested.emit(self.file_path)

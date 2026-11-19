@@ -66,6 +66,20 @@ TRANSLATIONS = {
         "card.pages_short": "{total} p.",
         "card.fav_add": "Add to favorites",
         "card.fav_remove": "Remove from favorites",
+        "card.ctx.open": "Open Book",
+        "card.ctx.mark_finished": "Mark as Completed",
+        "card.ctx.reset_progress": "Reset Reading Progress",
+        "card.ctx.reveal": "Show in Folder",
+        "card.ctx.remove": "Remove from Library...",
+
+        "dialog.remove_book.title": "Remove Book",
+        "dialog.remove_book.desc": "Remove '{name}' from your Lumina library catalog? Your reading progress, bookmarks, and notes for this book will also be cleared.",
+        "dialog.remove_book.delete_disk": "Also permanently delete the PDF file from disk",
+        "dialog.remove_book.delete_warn": "Warning: This action cannot be undone. The file will be permanently deleted from your computer.",
+        "dialog.remove_book.confirm": "Remove",
+        "dialog.remove_book.confirm_delete": "Remove & Delete File",
+        "dialog.remove_book.delete_error_title": "File Could Not Be Deleted",
+        "dialog.remove_book.delete_error_body": "The book was removed from the library, but the file on disk could not be deleted (it may be open in another program):\n\n{error}",
 
         "dialog.add_lib.window": "Add Library",
         "dialog.add_lib.title": "Library Import Options",
@@ -80,7 +94,7 @@ TRANSLATIONS = {
         "dialog.add_lib.submit": "Add & Scan",
         "dialog.cancel": "Cancel",
         "dialog.save": "Save",
-        
+
         "dialog.jump.title": "Jump to Page",
         "dialog.jump.label": "Enter page number (1 - {total}):",
         "dialog.jump.submit": "Go",
@@ -223,6 +237,42 @@ TRANSLATIONS = {
         "settings.sc.copy": "Copy Selected Text",
         "settings.sc.zoom": "Zoom In / Out (5%)",
         "settings.sc.search": "Search",
+        "settings.sc.help": "Open User Guide",
+
+        "help.tooltip": "User Guide & Help (F1)",
+        "help.back": "Back to Library",
+        "help.title": "Welcome to Lumina Reader",
+        "help.subtitle": "Quick start guide to organizing your PDF library, reading comfortably, and taking notes",
+
+        "help.sec.library.title": "1. Building & Organizing Your Library",
+        "help.sec.library.item1.t": "Add Single or Multiple Folders",
+        "help.sec.library.item1.d": "Click '+ Add' in the left sidebar to link a PDF folder. If the folder contains subfolders, Lumina can import each subfolder as its own separate library.",
+        "help.sec.library.item2.t": "Smart Collections & Filtering",
+        "help.sec.library.item2.d": "Filter books instantly by Favorites, Continue Reading, Newly Added, or Completed, or switch between individual libraries and 'All Libraries'.",
+        "help.sec.library.item3.t": "Right-Click Book Actions",
+        "help.sec.library.item3.d": "Right-click any book cover to add it to favorites, mark as completed, reset reading progress, open its folder on disk, or remove it from the library.",
+
+        "help.sec.reader.title": "2. Comfortable Reading & Navigation",
+        "help.sec.reader.item1.t": "Color Themes & Layouts",
+        "help.sec.reader.item1.d": "Open Appearance in the top-right bar to switch between Single and Dual-Page layouts, Fit Width / Fit Page, or eye-friendly themes like Obsidian, Sepia, and Forest.",
+        "help.sec.reader.item2.t": "Chapter Map & Quick Jump",
+        "help.sec.reader.item2.d": "Use the bottom chapter scrubber to preview sections, spot bookmarked or highlighted pages, or click the page counter to jump directly to any page.",
+        "help.sec.reader.item3.t": "In-Book Search & Distraction-Free Mode",
+        "help.sec.reader.item3.d": "Press Ctrl+F to search across all pages with live match highlights, or press F11 for fullscreen reading with an auto-hiding HUD.",
+
+        "help.sec.notes.title": "3. Highlights, Notes & Bookmarks",
+        "help.sec.notes.item1.t": "Select & Highlight Text",
+        "help.sec.notes.item1.d": "Drag across text (or double-click a word) to open the floating toolbar. Highlight in 4 colors, attach a personal note, or copy text to the clipboard.",
+        "help.sec.notes.item2.t": "Bookmarks & Side Drawer",
+        "help.sec.notes.item2.d": "Press Ctrl+D (or right-click a page) to bookmark important pages. Open the top-left drawer icon to browse Contents, Bookmarks, and all your Notes.",
+
+        "help.sec.tts.title": "4. Neural Read Aloud (Text-to-Speech)",
+        "help.sec.tts.item1.t": "Listen to Pages or Selections",
+        "help.sec.tts.item1.d": "Click the headphones icon (Ctrl+R) to listen to the current page, or select a specific paragraph and choose 'Listen' from the floating toolbar.",
+        "help.sec.tts.item2.t": "Live Word Tracking & Auto-Next",
+        "help.sec.tts.item2.d": "Choose Turkish or English neural voices, adjust playback speed from 0.75x to 2.0x, follow spoken words highlighted live on the page, and turn pages automatically.",
+
+        "help.sec.shortcuts.title": "5. Essential Keyboard Shortcuts",
     },
     "tr": {
         "app.subtitle": "Kişisel Kütüphane",
@@ -282,6 +332,20 @@ TRANSLATIONS = {
         "card.pages_short": "{total} s.",
         "card.fav_add": "Favorilere ekle",
         "card.fav_remove": "Favorilerden çıkar",
+        "card.ctx.open": "Kitabı Aç",
+        "card.ctx.mark_finished": "Tamamlandı Olarak İşaretle",
+        "card.ctx.reset_progress": "Okuma İlerlemesini Sıfırla",
+        "card.ctx.reveal": "Dosya Konumunu Aç",
+        "card.ctx.remove": "Kütüphaneden Kaldır...",
+
+        "dialog.remove_book.title": "Kitabı Kaldır",
+        "dialog.remove_book.desc": "'{name}' kitabı Lumina kütüphanesinden kaldırılsın mı? Bu kitaba ait okuma ilerlemesi, yer imleri ve notlar da temizlenecektir.",
+        "dialog.remove_book.delete_disk": "PDF dosyasını diskten de kalıcı olarak sil",
+        "dialog.remove_book.delete_warn": "Uyarı: Bu işlem geri alınamaz. Dosya bilgisayarınızdan kalıcı olarak silinecektir.",
+        "dialog.remove_book.confirm": "Kütüphaneden Kaldır",
+        "dialog.remove_book.confirm_delete": "Kaldır ve Dosyayı Sil",
+        "dialog.remove_book.delete_error_title": "Dosya Silinemedi",
+        "dialog.remove_book.delete_error_body": "Kitap kütüphaneden kaldırıldı ancak diskteki dosya silinemedi (başka bir programda açık olabilir):\n\n{error}",
 
         "dialog.add_lib.window": "Kütüphane Ekle",
         "dialog.add_lib.title": "Kütüphane Ekleme Seçenekleri",
@@ -296,7 +360,7 @@ TRANSLATIONS = {
         "dialog.add_lib.submit": "Ekle ve Tara",
         "dialog.cancel": "İptal",
         "dialog.save": "Kaydet",
-        
+
         "dialog.jump.title": "Sayfaya Git",
         "dialog.jump.label": "Sayfa numarası girin (1 - {total}):",
         "dialog.jump.submit": "Git",
@@ -439,6 +503,42 @@ TRANSLATIONS = {
         "settings.sc.copy": "Seçili Metni Kopyala",
         "settings.sc.zoom": "Yakınlaştır / Uzaklaştır (%5)",
         "settings.sc.search": "Ara",
+        "settings.sc.help": "Kullanım Kılavuzunu Aç",
+
+        "help.tooltip": "Kullanım Kılavuzu ve Yardım (F1)",
+        "help.back": "Kütüphaneye Dön",
+        "help.title": "Lumina Reader'a Hoş Geldiniz",
+        "help.subtitle": "PDF kütüphanenizi düzenlemek, konforlu okumak ve not almak için hızlı başlangıç rehberi",
+
+        "help.sec.library.title": "1. Kütüphane Oluşturma ve Düzenleme",
+        "help.sec.library.item1.t": "Tek Klasör veya Alt Klasörleri İçe Aktarma",
+        "help.sec.library.item1.d": "Sol menüdeki '+ Ekle' butonuna tıklayarak PDF klasörünüzü bağlayın. Seçtiğiniz klasörde alt klasörler varsa her birini ayrı bir kütüphane olarak tek seferde ekleyebilirsiniz.",
+        "help.sec.library.item2.t": "Akıllı Koleksiyonlar ve Filtreleme",
+        "help.sec.library.item2.d": "Kitaplarınızı Favoriler, Okumaya Devam Et, Yeni Eklenenler veya Tamamlananlar filtreleriyle anında süzün; kütüphaneler arasında geçiş yapın veya 'Tüm Kütüphaneler' görünümünde gruplayın.",
+        "help.sec.library.item3.t": "Kitap Sağ Tık İşlemleri",
+        "help.sec.library.item3.d": "Herhangi bir kitap kapağına sağ tıklayarak favorilere ekleyebilir, tamamlandı işaretleyebilir, okuma ilerlemesini sıfırlayabilir, dosya konumunu açabilir veya kitabı kütüphaneden/diskten kaldırabilirsiniz.",
+
+        "help.sec.reader.title": "2. Konforlu Okuma ve Gezinme",
+        "help.sec.reader.item1.t": "Okuma Temaları ve Sayfa Düzeni",
+        "help.sec.reader.item1.d": "Sağ üstteki Görünüm menüsünden Tek Sayfa veya Çift Sayfa düzenine geçebilir, Genişliğe/Sayfaya Sığdır seçeneklerini kullanabilir ve Obsidyen, Sepya, Orman gibi göz dostu temaları seçebilirsiniz.",
+        "help.sec.reader.item2.t": "Bölüm Haritası ve Hızlı Sayfa Atlama",
+        "help.sec.reader.item2.d": "Alt kısımdaki bölüm çizelgesi üzerinde gezinerek kitap bölümlerini, yer imlerini ve vurgulu sayfaları görebilir; sağ alttaki sayfa numarasına tıklayarak istediğiniz sayfaya doğrudan atlayabilirsiniz.",
+        "help.sec.reader.item3.t": "Kitap İçi Arama ve Tam Ekran Modu",
+        "help.sec.reader.item3.d": "Ctrl+F ile tüm kitapta canlı vurgulu arama yapabilir, F11 ile dikkat dağıtmayan tam ekran okuma moduna geçebilirsiniz.",
+
+        "help.sec.notes.title": "3. Vurgular, Notlar ve Yer İmleri",
+        "help.sec.notes.item1.t": "Metin Seçme ve Vurgulama",
+        "help.sec.notes.item1.d": "Metin üzerinde fareyi sürükleyerek (veya bir kelimeye çift tıklayarak) yüzen araç çubuğunu açın. Seçimi 4 farklı renkte vurgulayabilir, üzerine not ekleyebilir veya panoya kopyalayabilirsiniz.",
+        "help.sec.notes.item2.t": "Yer İmleri ve Yan Çekmece",
+        "help.sec.notes.item2.d": "Önemli sayfalara Ctrl+D ile (veya sağ tıklayarak) yer imi ekleyin. Sol üstteki liste ikonuna tıklayarak İçindekiler, Yer İmleri ve tüm Notlarınıza tek panelden ulaşın.",
+
+        "help.sec.tts.title": "4. Yapay Zeka Destekli Sesli Okuma (TTS)",
+        "help.sec.tts.item1.t": "Sayfayı veya Seçili Bölümü Dinleme",
+        "help.sec.tts.item1.d": "Üst çubuktaki kulaklık ikonuna (Ctrl+R) basarak bulunduğunuz sayfayı baştan sona dinleyebilir veya yalnızca seçtiğiniz bir paragrafı sesli okutabilirsiniz.",
+        "help.sec.tts.item2.t": "Canlı Kelime Takibi ve Otomatik Sayfa Geçişi",
+        "help.sec.tts.item2.d": "Türkçe ve İngilizce doğal sesler arasından seçim yapın, okuma hızını 0.75x ile 2.0x arasında ayarlayın, okunan kelimeleri sayfa üzerinde canlı takip edin.",
+
+        "help.sec.shortcuts.title": "5. Temel Klavye Kısayolları",
     }
 }
 

@@ -281,6 +281,7 @@ class SettingsView(QWidget):
             ("settings.sc.copy", "Ctrl + C"),
             ("settings.sc.zoom", "Ctrl + / -"),
             ("settings.sc.search", "Ctrl + F"),
+            ("settings.sc.help", "F1"),
         ]
         for idx, (key, combo_str) in enumerate(shortcut_defs):
             if idx > 0:

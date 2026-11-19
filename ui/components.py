@@ -48,6 +48,9 @@ FALLBACK_SVGS = {
     "fit-width": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="4" x2="3" y2="20"/><line x1="21" y1="4" x2="21" y2="20"/><polyline points="8 9 5 12 8 15"/><polyline points="16 9 19 12 16 15"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
     "plus": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
     "minus": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+    "info": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>',
+    "external-link": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>',
+    "rotate-ccw": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>',
 }
 
 MODERN_CHECKBOX_QSS = """
@@ -1132,7 +1135,6 @@ class AddLibraryDialog(QDialog):
             "include_subfolders": self.chk_subfolders.isChecked(),
         }]
 
-
 class RenameLibraryDialog(QDialog):
     def __init__(self, current_name: str, parent=None):
         super().__init__(parent)
@@ -1175,6 +1177,127 @@ class RenameLibraryDialog(QDialog):
     def new_name(self) -> str:
         return self.name_input.text().strip()
 
+
+class RemoveBookDialog(QDialog):
+    """Kitabı kütüphaneden kaldırma ve isteğe bağlı olarak diskten kalıcı silme penceresi."""
+
+    def __init__(self, book_title: str, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(t("dialog.remove_book.title"))
+        self.setFixedWidth(450)
+        self.setObjectName("StyledDialog")
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 22, 24, 22)
+        layout.setSpacing(14)
+
+        hdr_row = QHBoxLayout()
+        hdr_row.setSpacing(10)
+        lbl_ico = QLabel()
+        lbl_ico.setFixedSize(32, 32)
+        lbl_ico.setAlignment(Qt.AlignCenter)
+        lbl_ico.setStyleSheet(
+            "background-color: rgba(239, 68, 68, 0.14); "
+            "border: 1px solid rgba(239, 68, 68, 0.28); border-radius: 8px;"
+        )
+        lbl_ico.setPixmap(load_svg_icon("trash", "#F87171", 16).pixmap(16, 16))
+
+        lbl_title = QLabel(t("dialog.remove_book.title"))
+        lbl_title.setStyleSheet("font-size: 16px; font-weight: 700; color: #FAFAFA;")
+        hdr_row.addWidget(lbl_ico)
+        hdr_row.addWidget(lbl_title)
+        hdr_row.addStretch()
+
+        lbl_desc = QLabel(t("dialog.remove_book.desc", name=book_title))
+        lbl_desc.setWordWrap(True)
+        lbl_desc.setStyleSheet("font-size: 13px; color: #CBD5E1; line-height: 1.4;")
+
+        self.chk_delete_disk = QCheckBox(t("dialog.remove_book.delete_disk"))
+        self.chk_delete_disk.setStyleSheet(MODERN_CHECKBOX_QSS)
+        self.chk_delete_disk.toggled.connect(self._on_delete_toggled)
+
+        self.lbl_warn = QLabel(t("dialog.remove_book.delete_warn"))
+        self.lbl_warn.setWordWrap(True)
+        self.lbl_warn.setStyleSheet(
+            "background-color: rgba(239, 68, 68, 0.10); "
+            "color: #FCA5A5; "
+            "border: 1px solid rgba(239, 68, 68, 0.25); "
+            "border-radius: 8px; "
+            "padding: 9px 12px; "
+            "font-size: 12px;"
+        )
+        self.lbl_warn.hide()
+
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        btn_row.addStretch()
+
+        btn_cancel = QPushButton(t("dialog.cancel"))
+        btn_cancel.setObjectName("GhostBtn")
+        btn_cancel.setCursor(QCursor(Qt.PointingHandCursor))
+        btn_cancel.clicked.connect(self.reject)
+
+        self.btn_confirm = QPushButton(t("dialog.remove_book.confirm"))
+        self.btn_confirm.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_confirm.clicked.connect(self.accept)
+
+        btn_row.addWidget(btn_cancel)
+        btn_row.addWidget(self.btn_confirm)
+
+        layout.addLayout(hdr_row)
+        layout.addWidget(lbl_desc)
+        layout.addWidget(self.chk_delete_disk)
+        layout.addWidget(self.lbl_warn)
+        layout.addSpacing(4)
+        layout.addLayout(btn_row)
+
+        self._sync_confirm_style(False)
+
+    def _sync_confirm_style(self, danger: bool):
+        if danger:
+            self.btn_confirm.setStyleSheet("""
+                QPushButton {
+                    background-color: #DC2626;
+                    color: #FFFFFF;
+                    border: none;
+                    border-top: 1px solid rgba(255, 255, 255, 0.2);
+                    border-radius: 8px;
+                    padding: 8px 16px;
+                    font-size: 13px;
+                    font-weight: 600;
+                }
+                QPushButton:hover {
+                    background-color: #EF4444;
+                }
+            """)
+        else:
+            self.btn_confirm.setStyleSheet("""
+                QPushButton {
+                    background-color: #2563EB;
+                    color: #FFFFFF;
+                    border: none;
+                    border-top: 1px solid rgba(255, 255, 255, 0.2);
+                    border-radius: 8px;
+                    padding: 8px 16px;
+                    font-size: 13px;
+                    font-weight: 600;
+                }
+                QPushButton:hover {
+                    background-color: #3B82F6;
+                }
+            """)
+
+    def _on_delete_toggled(self, checked: bool):
+        self.lbl_warn.setVisible(checked)
+        self.btn_confirm.setText(
+            t("dialog.remove_book.confirm_delete") if checked else t("dialog.remove_book.confirm")
+        )
+        self._sync_confirm_style(checked)
+        self.adjustSize()
+
+    @property
+    def delete_from_disk(self) -> bool:
+        return self.chk_delete_disk.isChecked()
 
 class NoteDialog(QDialog):
     def __init__(self, title: str, initial_text: str = "", quote_text: str = "", parent=None):

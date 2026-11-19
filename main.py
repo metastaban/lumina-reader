@@ -12,6 +12,7 @@ from services.render_service import RenderService
 from ui.library import LibraryView
 from ui.reader import ReaderView
 from ui.settings_view import SettingsView
+from ui.help_view import HelpView
 from services.tts_service import TtsService
 
 if sys.platform == "win32":
@@ -498,19 +499,24 @@ class LuminaApp(QMainWindow):
             self.settings, self.pdf_service, self.render_service,
             self.cache_service, self.tts_service
         )
+
         self.settings_view = SettingsView(self.settings, self.cache_service)
+        self.help_view = HelpView()
 
         self.stack.addWidget(self.library_view)
         self.stack.addWidget(self.reader_view)
         self.stack.addWidget(self.settings_view)
+        self.stack.addWidget(self.help_view)
 
         self.library_view.book_selected.connect(self._open_reader)
         self.library_view.open_settings_requested.connect(self._open_settings)
+        self.library_view.open_help_requested.connect(self._open_help)
         self.reader_view.back_to_library.connect(self._open_library)
         self.reader_view.toggle_fullscreen.connect(self._toggle_fullscreen)
         self.settings_view.back_to_library.connect(self._open_library)
         self.settings_view.language_changed.connect(self._on_language_changed)
         self.settings_view.libraries_modified.connect(self.library_view.reload_all_from_settings)
+        self.help_view.back_to_library.connect(self._open_library)
 
         self._bind_shortcuts()
 
@@ -523,6 +529,7 @@ class LuminaApp(QMainWindow):
 
     def _bind_shortcuts(self):
         # Global pencere kısayolları
+        self._register_shortcut(Qt.Key_F1, self, self._open_help)
         self._register_shortcut(Qt.Key_F11, self, self._toggle_fullscreen)
         self._register_shortcut(Qt.Key_Escape, self, self._handle_escape)
         self._register_shortcut("Ctrl+F", self, self._focus_search)
@@ -547,6 +554,11 @@ class LuminaApp(QMainWindow):
         self.library_view.retranslate_ui()
         self.reader_view.retranslate_ui()
         self.settings_view.retranslate_ui()
+        self.help_view.retranslate_ui()
+
+    def _open_help(self):
+        self.help_view.retranslate_ui()
+        self.stack.setCurrentWidget(self.help_view)
 
     def _focus_search(self):
         current = self.stack.currentWidget()

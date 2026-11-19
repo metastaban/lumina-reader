@@ -243,6 +243,23 @@ class SettingsManager:
         self.data["recent_books"] = recent[:40]
         self.save()
 
+    def mark_book_completed(self, file_path: str, total_pages: int):
+        total = max(1, int(total_pages))
+        state = self.get_book_state(file_path)
+        state["page"] = max(0, total - 1)
+        state["total_pages"] = total
+        state["last_opened"] = time.time()
+        self.data["books"][file_path] = state
+        self.save()
+
+    def reset_book_progress(self, file_path: str):
+        state = self.get_book_state(file_path)
+        state["page"] = 0
+        state["last_opened"] = 0
+        self.data["books"][file_path] = state
+        self.data["recent_books"] = [p for p in self.data.get("recent_books", []) if p != file_path]
+        self.save()
+
     # --- YER İMLERİ, VURGULAR VE NOTLAR ---
     def get_book_annotations(self, file_path) -> dict:
         ann = self.data.setdefault("annotations", {})

@@ -1,15 +1,21 @@
 import os
+import sys
+import subprocess
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFileDialog,
     QScrollArea, QGridLayout, QFrame, QLineEdit, QProgressBar,
-    QMessageBox, QMenu, QGraphicsDropShadowEffect
+    QMessageBox, QMenu
 )
-from PySide6.QtGui import QCursor, QPixmap, QPainter, QPainterPath, QColor, QAction
-from PySide6.QtCore import Qt, Signal, QThreadPool, QEvent, QTimer, QRectF
+from PySide6.QtGui import (
+    QCursor, QPixmap, QPainter, QPainterPath, QColor, QAction,
+    QDesktopServices, QLinearGradient, QRadialGradient, QPen
+)
+from PySide6.QtCore import Qt, Signal, QThreadPool, QEvent, QTimer, QRectF, QPointF, QUrl
 from ui.book_card import BookCard
 from ui.components import (
     load_svg_icon, BufferingView, load_brand_pixmap,
-    AddLibraryDialog, RenameLibraryDialog, ModernComboBox
+    AddLibraryDialog, RenameLibraryDialog, ModernComboBox,
+    RemoveBookDialog
 )
 from workers.pdf_worker import MultiLibraryScanWorker
 from config.i18n import t, Translator
@@ -171,9 +177,308 @@ class LibrarySectionHeader(QFrame):
         self.lbl_count.setText(str(visible_count))
 
 
+class SpotlightContinueCard(QWidget):
+    """Aktif kitabın kapak tonlarından atmosferik arka plan üreten modern vitrin kartı."""
+    resume_clicked = Signal(str)
+
+    COVER_W = 88
+    COVER_H = 126
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setStyleSheet("background: transparent;")
+        self._book_path = ""
+        self._ambient_px = QPixmap()
+        self._raw_cover_px = QPixmap()
+        self._hovered = False
+        self._last_meta = None
+        self._last_state = None
+        self._last_lib_name = ""
+
+        self.setCursor(QCursor(Qt.PointingHandCursor))
+        self.setFixedHeight(162)
+        self._build_ui()
+
+    def _build_ui(self):
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(22, 18, 26, 18)
+        layout.setSpacing(22)
+
+        # Sol Kapak Alanı
+        self.cover_holder = QLabel()
+        self.cover_holder.setFixedSize(self.COVER_W, self.COVER_H)
+        self.cover_holder.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+
+        # Orta Bilgi ve İlerleme Kolonu
+        info_col = QVBoxLayout()
+        info_col.setContentsMargins(0, 2, 0, 2)
+        info_col.setSpacing(6)
+
+        badge_row = QHBoxLayout()
+        badge_row.setContentsMargins(0, 0, 0, 0)
+        badge_row.setSpacing(8)
+
+        dot = QLabel()
+        dot.setFixedSize(7, 7)
+        dot.setStyleSheet("background-color: #3B82F6; border-radius: 3px;")
+
+        self.lbl_tag = QLabel(t("library.hero.tag"))
+        self.lbl_tag.setStyleSheet(
+            "color: #60A5FA; font-size: 11px; font-weight: 700; letter-spacing: 0.9px;"
+        )
+
+        self.lbl_lib_pill = QLabel("")
+        self.lbl_lib_pill.setStyleSheet(
+            "background-color: rgba(255, 255, 255, 0.06); "
+            "color: #94A3B8; "
+            "border: 1px solid rgba(255, 255, 255, 0.08); "
+            "border-radius: 5px; "
+            "padding: 1px 8px; "
+            "font-size: 10.5px; "
+            "font-weight: 600;"
+        )
+        self.lbl_lib_pill.hide()
+
+        badge_row.addWidget(dot)
+        badge_row.addWidget(self.lbl_tag)
+        badge_row.addWidget(self.lbl_lib_pill)
+        badge_row.addStretch()
+
+        self.lbl_title = QLabel("")
+        self.lbl_title.setStyleSheet(
+            "color: #F8FAFC; font-size: 19px; font-weight: 700; letter-spacing: -0.3px;"
+        )
+
+        self.lbl_meta = QLabel("")
+        self.lbl_meta.setStyleSheet("color: #94A3B8; font-size: 13px; font-weight: 500;")
+
+        prog_row = QHBoxLayout()
+        prog_row.setContentsMargins(0, 4, 0, 0)
+        prog_row.setSpacing(12)
+
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setFixedHeight(6)
+        self.progress_bar.setMaximumWidth(460)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setStyleSheet("""
+            QProgressBar {
+                background-color: rgba(255, 255, 255, 0.08);
+                border: none;
+                border-radius: 3px;
+            }
+            QProgressBar::chunk {
+                background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #2563EB, stop:1 #60A5FA);
+                border-radius: 3px;
+            }
+        """)
+
+        self.lbl_percent = QLabel("%0")
+        self.lbl_percent.setStyleSheet("color: #93C5FD; font-size: 12px; font-weight: 700;")
+
+        prog_row.addWidget(self.progress_bar, 1)
+        prog_row.addWidget(self.lbl_percent)
+        prog_row.addStretch()
+
+        info_col.addLayout(badge_row)
+        info_col.addWidget(self.lbl_title)
+        info_col.addWidget(self.lbl_meta)
+        info_col.addStretch()
+        info_col.addLayout(prog_row)
+
+        # Sağ Aksiyon Butonu
+        self.btn_resume = QPushButton()
+        self.btn_resume.setIcon(load_svg_icon("play", "#FFFFFF", 13))
+        self.btn_resume.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_resume.setFixedHeight(42)
+        self.btn_resume.setStyleSheet("""
+            QPushButton {
+                background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #2563EB, stop:1 #3B82F6);
+                color: #FFFFFF;
+                border: 1px solid rgba(147, 197, 253, 0.35);
+                border-radius: 10px;
+                padding: 0px 20px;
+                font-size: 13px;
+                font-weight: 600;
+            }
+            QPushButton:hover {
+                background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #1D4ED8, stop:1 #2563EB);
+                border: 1px solid rgba(191, 219, 254, 0.65);
+            }
+        """)
+        self.btn_resume.clicked.connect(self._emit_resume)
+
+        layout.addWidget(self.cover_holder)
+        layout.addLayout(info_col, 1)
+        layout.addWidget(self.btn_resume, 0, Qt.AlignVCenter)
+
+        self._sync_button_text()
+
+    def _sync_button_text(self):
+        clean_label = t("library.hero.resume").replace("→", "").strip()
+        self.btn_resume.setText(f"  {clean_label}")
+
+    def _build_spine_cover(self, src: QPixmap) -> QPixmap:
+        dpr = 2.0
+        tw, th = int(self.COVER_W * dpr), int(self.COVER_H * dpr)
+        out = QPixmap(tw, th)
+        out.fill(Qt.transparent)
+
+        painter = QPainter(out)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+
+        rect = QRectF(0, 0, tw, th)
+        clip = QPainterPath()
+        clip.addRoundedRect(rect, 8.0 * dpr, 8.0 * dpr)
+        painter.setClipPath(clip)
+
+        if src and not src.isNull():
+            scaled = src.scaled(tw, th, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+            cx = max(0, (scaled.width() - tw) // 2)
+            cy = max(0, int((scaled.height() - th) * 0.25))
+            painter.drawPixmap(0, 0, scaled.copy(cx, cy, tw, th))
+        else:
+            grad = QLinearGradient(0, 0, tw, th)
+            grad.setColorAt(0.0, QColor("#1E2538"))
+            grad.setColorAt(1.0, QColor("#111522"))
+            painter.fillRect(rect, grad)
+
+        # Kitap sırtı gölgesi
+        spine = QLinearGradient(0, 0, 10 * dpr, 0)
+        spine.setColorAt(0.0, QColor(0, 0, 0, 100))
+        spine.setColorAt(0.35, QColor(255, 255, 255, 28))
+        spine.setColorAt(1.0, QColor(0, 0, 0, 0))
+        painter.fillRect(QRectF(0, 0, 10 * dpr, th), spine)
+
+        painter.setClipping(False)
+        painter.setPen(QPen(QColor(255, 255, 255, 36), 1.0 * dpr))
+        painter.drawRoundedRect(QRectF(0.5 * dpr, 0.5 * dpr, tw - dpr, th - dpr), 8.0 * dpr, 8.0 * dpr)
+        painter.end()
+
+        out.setDevicePixelRatio(dpr)
+        return out
+
+    def set_book(self, meta: dict, state: dict, cover_px: QPixmap, library_name: str = ""):
+        self._last_meta = meta
+        self._last_state = state
+        self._last_lib_name = library_name
+        self._raw_cover_px = cover_px
+        self._book_path = meta["file_path"]
+
+        total = max(1, meta.get("total_pages", 1))
+        page = state.get("page", 0)
+        percent = max(1, int(((page + 1) / total) * 100))
+
+        title, author = BookCard._resolve_title_author(meta)
+        self.lbl_title.setText(title)
+
+        if library_name:
+            self.lbl_lib_pill.setText(library_name)
+            self.lbl_lib_pill.show()
+        else:
+            self.lbl_lib_pill.hide()
+
+        rem_pages = max(1, total - (page + 1))
+        est_mins = max(1, round(rem_pages * 1.2))
+        is_tr = (Translator.get_language() == "tr")
+        if est_mins >= 60:
+            hrs, mins = divmod(est_mins, 60)
+            time_str = f"~{hrs} sa {mins} dk" if is_tr else f"~{hrs}h {mins}m"
+        else:
+            time_str = t("reader.time_left", mins=est_mins)
+
+        page_str = f"Sayfa {page + 1} / {total}" if is_tr else f"Page {page + 1} / {total}"
+        parts = [p for p in (author, page_str, time_str) if p]
+        self.lbl_meta.setText("  •  ".join(parts))
+
+        self.progress_bar.setValue(percent)
+        self.lbl_percent.setText(f"%{percent}")
+
+        self.cover_holder.setPixmap(self._build_spine_cover(cover_px))
+
+        if cover_px and not cover_px.isNull():
+            tiny = cover_px.scaled(22, 32, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            self._ambient_px = tiny.scaled(440, 200, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        else:
+            self._ambient_px = QPixmap()
+
+        self.update()
+
+    def retranslate_ui(self):
+        self.lbl_tag.setText(t("library.hero.tag"))
+        self._sync_button_text()
+        if self._last_meta and self._last_state is not None:
+            self.set_book(self._last_meta, self._last_state, self._raw_cover_px, self._last_lib_name)
+
+    def _emit_resume(self):
+        if self._book_path:
+            self.resume_clicked.emit(self._book_path)
+
+    def enterEvent(self, event):
+        self._hovered = True
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event):
+        self._hovered = False
+        self.update()
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self._emit_resume()
+        super().mousePressEvent(event)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+
+        rect = QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0)
+        clip = QPainterPath()
+        clip.addRoundedRect(rect, 15.0, 15.0)
+        painter.setClipPath(clip)
+
+        # 1. Temel Koyu Obsidian Zemin
+        painter.fillRect(rect, QColor("#0F121B"))
+
+        # 2. Aktif Kitap Kapağından Yumuşatılmış Atmosferik Renk Yansıması
+        if not self._ambient_px.isNull():
+            painter.save()
+            painter.setOpacity(0.28 if self._hovered else 0.22)
+            painter.drawPixmap(0, 0, self._ambient_px)
+            painter.restore()
+
+            fade = QLinearGradient(0, 0, 440, 0)
+            fade.setColorAt(0.0, QColor(15, 18, 27, 45))
+            fade.setColorAt(0.65, QColor(15, 18, 27, 215))
+            fade.setColorAt(1.0, QColor(15, 18, 27, 255))
+            painter.fillRect(QRectF(0, 0, 440, self.height()), fade)
+
+        # 3. Sağ Taraf Hafif Mavi Işıma
+        glow = QRadialGradient(QPointF(self.width() - 90, self.height() * 0.5), 240)
+        glow.setColorAt(0.0, QColor(59, 130, 246, 36 if self._hovered else 22))
+        glow.setColorAt(1.0, QColor(59, 130, 246, 0))
+        painter.fillRect(rect, glow)
+
+        # 4. Kapak Altı Yumuşak Gölge
+        cg = self.cover_holder.geometry()
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(0, 0, 0, 115))
+        painter.drawRoundedRect(QRectF(cg.x() - 1, cg.y() + 4, cg.width() + 3, cg.height() + 4), 10.0, 10.0)
+
+        # 5. Cam Kenarlık
+        painter.setClipping(False)
+        border_col = QColor(96, 165, 250, 115) if self._hovered else QColor(255, 255, 255, 22)
+        painter.setPen(QPen(border_col, 1.0))
+        painter.drawRoundedRect(rect, 15.0, 15.0)
+        painter.end()
+
+
 class LibraryView(QWidget):
     book_selected = Signal(str)
     open_settings_requested = Signal()
+    open_help_requested = Signal()
 
     def __init__(self, settings, pdf_service, render_service, cache_service):
         super().__init__()
@@ -238,9 +543,18 @@ class LibraryView(QWidget):
         brand_text_col.addWidget(brand_title)
         brand_text_col.addWidget(self.lbl_brand_sub)
 
+        self.btn_help = QPushButton()
+        self.btn_help.setIcon(load_svg_icon("info", "#94A3B8", 16))
+        self.btn_help.setObjectName("IconToolBtn")
+        self.btn_help.setFixedSize(30, 30)
+        self.btn_help.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_help.setToolTip(t("help.tooltip"))
+        self.btn_help.clicked.connect(self.open_help_requested.emit)
+
         brand_row.addWidget(logo_badge)
         brand_row.addLayout(brand_text_col)
         brand_row.addStretch()
+        brand_row.addWidget(self.btn_help, 0, Qt.AlignVCenter)
 
         divider1 = QFrame()
         divider1.setObjectName("SidebarDivider")
@@ -475,71 +789,9 @@ class LibraryView(QWidget):
         inner_layout.setSpacing(24)
 
         # --- SPOTLIGHT "OKUMAYA DEVAM ET" VİTRİN KARTI ---
-        self.hero_card = QFrame()
-        self.hero_card.setObjectName("HeroContinueCard")
+        self.hero_card = SpotlightContinueCard()
+        self.hero_card.resume_clicked.connect(self._on_book_clicked)
         self.hero_card.hide()
-        hero_layout = QHBoxLayout(self.hero_card)
-        hero_layout.setContentsMargins(22, 18, 26, 18)
-        hero_layout.setSpacing(22)
-
-        self.lbl_hero_cover = QLabel()
-        self.lbl_hero_cover.setFixedSize(78, 112)
-        self.lbl_hero_cover.setAlignment(Qt.AlignCenter)
-        self.lbl_hero_cover.setStyleSheet("background-color: transparent;")
-        hero_cover_shadow = QGraphicsDropShadowEffect(self)
-        hero_cover_shadow.setBlurRadius(18)
-        hero_cover_shadow.setOffset(0, 5)
-        hero_cover_shadow.setColor(QColor(0, 0, 0, 170))
-        self.lbl_hero_cover.setGraphicsEffect(hero_cover_shadow)
-
-        hero_info = QVBoxLayout()
-        hero_info.setSpacing(6)
-
-        tag_row = QHBoxLayout()
-        tag_row.setContentsMargins(0, 0, 0, 0)
-        self.lbl_hero_tag = QLabel(t("library.hero.tag"))
-        self.lbl_hero_tag.setStyleSheet(
-            "background-color: rgba(59, 130, 246, 0.16); "
-            "color: #60A5FA; "
-            "border: 1px solid rgba(59, 130, 246, 0.28); "
-            "border-radius: 5px; "
-            "padding: 2px 8px; "
-            "font-size: 10.5px; "
-            "font-weight: 700; "
-            "letter-spacing: 0.7px;"
-        )
-        tag_row.addWidget(self.lbl_hero_tag)
-        tag_row.addStretch()
-
-        self.lbl_hero_title = QLabel("")
-        self.lbl_hero_title.setStyleSheet("color: #F8FAFC; font-size: 17.5px; font-weight: 700; letter-spacing: -0.2px;")
-
-        self.lbl_hero_sub = QLabel("")
-        self.lbl_hero_sub.setStyleSheet("color: #94A3B8; font-size: 12.5px;")
-
-        self.hero_progress = QProgressBar()
-        self.hero_progress.setFixedHeight(5)
-        self.hero_progress.setFixedWidth(300)
-        self.hero_progress.setTextVisible(False)
-        self.hero_progress.setObjectName("CardProgress")
-
-        hero_info.addLayout(tag_row)
-        hero_info.addWidget(self.lbl_hero_title)
-        hero_info.addWidget(self.lbl_hero_sub)
-        hero_info.addSpacing(4)
-        hero_info.addWidget(self.hero_progress)
-
-        self.btn_hero_resume = QPushButton(t("library.hero.resume"))
-        self.btn_hero_resume.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_hero_resume.setObjectName("PrimaryBtn")
-        self.btn_hero_resume.setFixedHeight(40)
-        self.btn_hero_resume.clicked.connect(self._open_hero_book)
-        self._hero_book_path = ""
-
-        hero_layout.addWidget(self.lbl_hero_cover)
-        hero_layout.addLayout(hero_info)
-        hero_layout.addStretch()
-        hero_layout.addWidget(self.btn_hero_resume)
 
         self.buffering_view = BufferingView()
         self.buffering_view.hide()
@@ -637,6 +889,7 @@ class LibraryView(QWidget):
 
     def retranslate_ui(self):
         self.lbl_brand_sub.setText(t("app.subtitle"))
+        self.btn_help.setToolTip(t("help.tooltip"))
         self.libs_header.set_title(t("sidebar.my_libraries"))
         self.btn_add_lib.setText(f" {t('sidebar.add')}")
         self.btn_add_lib.setToolTip(t("sidebar.add_tooltip"))
@@ -659,8 +912,7 @@ class LibraryView(QWidget):
         self.sort_combo.setItemText(2, t("library.sort.progress"))
         self._sync_group_btn_ui()
 
-        self.lbl_hero_tag.setText(t("library.hero.tag"))
-        self.btn_hero_resume.setText(t("library.hero.resume"))
+        self.hero_card.retranslate_ui()
         self.lbl_es_title.setText(t("library.empty.title"))
         self.lbl_es_desc.setText(t("library.empty.desc"))
         self.btn_es.setText(f" {t('library.empty.btn')}")
@@ -910,6 +1162,10 @@ class LibraryView(QWidget):
         card.hide()
         card.clicked.connect(self._on_book_clicked)
         card.favorite_toggled.connect(self._on_favorite_toggled)
+        card.mark_completed_requested.connect(self._on_mark_book_completed)
+        card.reset_progress_requested.connect(self._on_reset_book_progress)
+        card.reveal_requested.connect(self._on_reveal_book_in_folder)
+        card.remove_requested.connect(self._on_remove_book_requested)
         self.cards.append(card)
         return card
 
@@ -1044,29 +1300,62 @@ class LibraryView(QWidget):
         self._rebuild_libraries_sidebar()
         self._load_active_library_catalog()
 
-    @staticmethod
-    def _build_rounded_cover(src: QPixmap, width: int, height: int, radius: float = 7.0) -> QPixmap:
-        if src is None or src.isNull():
-            return QPixmap()
-        dpr = 2.0
-        tw, th = int(width * dpr), int(height * dpr)
-        scaled = src.scaled(tw, th, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
-        cx = max(0, (scaled.width() - tw) // 2)
-        cy = max(0, int((scaled.height() - th) * 0.25))
-        cropped = scaled.copy(cx, cy, tw, th)
+    def _on_mark_book_completed(self, file_path: str):
+        total = 1
+        for meta in self.all_books:
+            if meta.get("file_path") == file_path:
+                total = max(1, meta.get("total_pages", 1))
+                break
+        self.settings.mark_book_completed(file_path, total)
+        self.refresh_states()
 
-        out = QPixmap(tw, th)
-        out.fill(Qt.transparent)
-        painter = QPainter(out)
-        painter.setRenderHint(QPainter.Antialiasing)
-        painter.setRenderHint(QPainter.SmoothPixmapTransform)
-        path = QPainterPath()
-        path.addRoundedRect(QRectF(0, 0, tw, th), radius * dpr, radius * dpr)
-        painter.setClipPath(path)
-        painter.drawPixmap(0, 0, cropped)
-        painter.end()
-        out.setDevicePixelRatio(dpr)
-        return out
+    def _on_reset_book_progress(self, file_path: str):
+        self.settings.reset_book_progress(file_path)
+        self.refresh_states()
+
+    def _on_reveal_book_in_folder(self, file_path: str):
+        if not os.path.exists(file_path):
+            QMessageBox.warning(
+                self,
+                t("library.missing.title"),
+                t("library.missing.body", name=os.path.basename(file_path))
+            )
+            self._remove_missing_book(file_path)
+            return
+
+        if sys.platform == "win32":
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(file_path)])
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", file_path])
+        else:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(file_path)))
+
+    def _on_remove_book_requested(self, file_path: str):
+        book_title = os.path.basename(file_path)
+        for card in self.cards:
+            if card.file_path == file_path:
+                book_title = card.display_title
+                break
+
+        dlg = RemoveBookDialog(book_title, self)
+        if not dlg.exec():
+            return
+
+        delete_disk = dlg.delete_from_disk
+        self.settings.remove_book(file_path)
+
+        if delete_disk and os.path.exists(file_path):
+            try:
+                os.remove(file_path)
+            except OSError as exc:
+                QMessageBox.warning(
+                    self,
+                    t("dialog.remove_book.delete_error_title"),
+                    t("dialog.remove_book.delete_error_body", error=str(exc))
+                )
+
+        self._rebuild_libraries_sidebar()
+        self._load_active_library_catalog()
 
     def _update_hero_card(self):
         recent_paths = self.settings.get("recent_books", [])
@@ -1086,31 +1375,17 @@ class LibraryView(QWidget):
 
         path = target_meta["file_path"]
         st = self.settings.get_book_state(path)
-        total = max(1, target_meta["total_pages"])
-        page = st.get("page", 0)
-        percent = int(((page + 1) / total) * 100)
-
-        title, author = BookCard._resolve_title_author(target_meta)
-        prog_txt = t("library.hero.progress", page=page + 1, total=total, percent=percent)
-        sub_txt = f"{author}  •  {prog_txt}" if author else prog_txt
-
-        self._hero_book_path = path
-        self.lbl_hero_title.setText(title)
-        self.lbl_hero_sub.setText(sub_txt)
-        self.hero_progress.setValue(percent)
-
         px = self.cache_service.load_cover_pixmap(path)
-        rounded_px = self._build_rounded_cover(px, 78, 112, radius=7.0)
-        if not rounded_px.isNull():
-            self.lbl_hero_cover.setPixmap(rounded_px)
-        else:
-            self.lbl_hero_cover.clear()
 
+        lib_name = ""
+        if self.settings.get_active_library_id() == "all":
+            for lib in self.settings.get_libraries():
+                if any(b.get("file_path") == path for b in lib.get("books", [])):
+                    lib_name = lib.get("name", "")
+                    break
+
+        self.hero_card.set_book(target_meta, st, px, lib_name)
         self.hero_card.show()
-
-    def _open_hero_book(self):
-        if self._hero_book_path:
-            self._on_book_clicked(self._hero_book_path)
 
     def _set_filter(self, key):
         self.current_filter = key
