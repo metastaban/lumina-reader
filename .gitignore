@@ -1,27 +1,24 @@
-# Sanal ortam ve Python önbelleği
+# Python virtual environments and cache
 venv/
 .venv/
 __pycache__/
 *.py[cod]
 *$py.class
 
-# PyInstaller ve Inno Setup çıktıları
+# PyInstaller and Inno Setup build outputs
 build/
 dist/
 release/
-*.spec
-installer.iss
-version_info.txt
 
-# Yerel kullanıcı verileri ve önbellek
+# Local user data and cache
 .cache/
 lumina_settings.json
 okuyucu_ayarlar.json
 .kapak_onbellek/
 
-# IDE ayarları
+# IDE settings
 .vscode/
 .idea/
 
-# codebase
+# Local codebase export
 lumina_codebase.txt
