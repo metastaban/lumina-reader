@@ -1,18 +1,24 @@
 import os
 import sys
 import ctypes
-from PySide6.QtWidgets import QApplication, QMainWindow, QStackedWidget
-from PySide6.QtGui import QKeySequence, QShortcut, QIcon, QPixmap
-from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QApplication, QMainWindow, QStackedWidget, QWidget,
+    QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame
+)
+from PySide6.QtGui import QKeySequence, QShortcut, QIcon, QPixmap, QCursor
+from PySide6.QtCore import Qt, Signal
 
 from config.settings import SettingsManager, LOGO_PATH, APP_ICON_PATH
+from config.i18n import t
 from services.cache_service import CacheService
 from services.pdf_service import PdfService
 from services.render_service import RenderService
 from ui.library import LibraryView
 from ui.reader import ReaderView
+from ui.archive_view import ArchiveView
 from ui.settings_view import SettingsView
 from ui.help_view import HelpView
+from ui.components import load_svg_icon
 from services.tts_service import TtsService
 
 if sys.platform == "win32":
@@ -28,6 +34,55 @@ def build_app_icon() -> QIcon:
         for sz in (16, 24, 32, 48, 64, 128, 256):
             icon.addPixmap(src.scaled(sz, sz, Qt.KeepAspectRatio, Qt.SmoothTransformation))
     return icon
+
+
+class _StatsPlaceholderView(QWidget):
+    """Adım 2'de tam grafiklerle değiştirilecek İstatistikler ekranı yer tutucusu."""
+    back_to_library = Signal()
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        top_bar = QFrame()
+        top_bar.setObjectName("ReaderTopBar")
+        top_bar.setFixedHeight(56)
+        tb = QHBoxLayout(top_bar)
+        tb.setContentsMargins(24, 0, 24, 0)
+
+        self.btn_back = QPushButton(f" {t('stats.back')}")
+        self.btn_back.setIcon(load_svg_icon("chevron-left", "#E4E6EB", 16))
+        self.btn_back.setObjectName("GhostBtn")
+        self.btn_back.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_back.clicked.connect(self.back_to_library.emit)
+        tb.addWidget(self.btn_back)
+        tb.addStretch()
+
+        center = QWidget()
+        cl = QVBoxLayout(center)
+        cl.setAlignment(Qt.AlignCenter)
+        cl.setSpacing(10)
+
+        self.lbl_title = QLabel(t("stats.title"))
+        self.lbl_title.setAlignment(Qt.AlignCenter)
+        self.lbl_title.setStyleSheet("font-size: 24px; font-weight: 700; color: #F8FAFC;")
+
+        self.lbl_sub = QLabel(t("stats.coming_soon"))
+        self.lbl_sub.setAlignment(Qt.AlignCenter)
+        self.lbl_sub.setStyleSheet("font-size: 13.5px; color: #94A3B8;")
+
+        cl.addWidget(self.lbl_title)
+        cl.addWidget(self.lbl_sub)
+
+        root.addWidget(top_bar)
+        root.addWidget(center, 1)
+
+    def retranslate_ui(self):
+        self.btn_back.setText(f" {t('stats.back')}")
+        self.lbl_title.setText(t("stats.title"))
+        self.lbl_sub.setText(t("stats.coming_soon"))
 
 
 # --- MODERN OBSIDIAN GLASS TASARIM SİSTEMİ ---
@@ -499,18 +554,30 @@ class LuminaApp(QMainWindow):
             self.settings, self.pdf_service, self.render_service,
             self.cache_service, self.tts_service
         )
-
+        self.archive_view = ArchiveView(self.settings)
+        self.stats_view = _StatsPlaceholderView()
         self.settings_view = SettingsView(self.settings, self.cache_service)
         self.help_view = HelpView()
 
         self.stack.addWidget(self.library_view)
         self.stack.addWidget(self.reader_view)
+        self.stack.addWidget(self.archive_view)
+        self.stack.addWidget(self.stats_view)
         self.stack.addWidget(self.settings_view)
         self.stack.addWidget(self.help_view)
 
         self.library_view.book_selected.connect(self._open_reader)
+        self.library_view.open_archive_requested.connect(self._open_archive)
+        self.library_view.open_stats_requested.connect(self._open_stats)
         self.library_view.open_settings_requested.connect(self._open_settings)
         self.library_view.open_help_requested.connect(self._open_help)
+
+        self.archive_view.back_to_library.connect(self._open_library)
+        self.archive_view.open_book_requested.connect(self._open_reader)
+        self.archive_view.archive_modified.connect(self.library_view.reload_all_from_settings)
+
+        self.stats_view.back_to_library.connect(self._open_library)
+
         self.reader_view.back_to_library.connect(self._open_library)
         self.reader_view.toggle_fullscreen.connect(self._toggle_fullscreen)
         self.settings_view.back_to_library.connect(self._open_library)
@@ -553,6 +620,8 @@ class LuminaApp(QMainWindow):
     def _on_language_changed(self, lang_code: str):
         self.library_view.retranslate_ui()
         self.reader_view.retranslate_ui()
+        self.archive_view.retranslate_ui()
+        self.stats_view.retranslate_ui()
         self.settings_view.retranslate_ui()
         self.help_view.retranslate_ui()
 
@@ -565,6 +634,9 @@ class LuminaApp(QMainWindow):
         if current == self.library_view:
             self.library_view.search_input.setFocus()
             self.library_view.search_input.selectAll()
+        elif current == self.archive_view:
+            self.archive_view.search_input.setFocus()
+            self.archive_view.search_input.selectAll()
         elif current == self.reader_view:
             self.reader_view.open_book_search()
 
@@ -573,6 +645,13 @@ class LuminaApp(QMainWindow):
             if self.reader_view.close_book_search_if_open():
                 return
         self._exit_fullscreen()
+
+    def _open_archive(self):
+        self.archive_view.refresh_data()
+        self.stack.setCurrentWidget(self.archive_view)
+
+    def _open_stats(self):
+        self.stack.setCurrentWidget(self.stats_view)
 
     def _open_settings(self):
         self.settings_view.refresh_values()

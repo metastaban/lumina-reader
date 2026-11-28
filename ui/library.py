@@ -477,6 +477,8 @@ class SpotlightContinueCard(QWidget):
 
 class LibraryView(QWidget):
     book_selected = Signal(str)
+    open_archive_requested = Signal()
+    open_stats_requested = Signal()
     open_settings_requested = Signal()
     open_help_requested = Signal()
 
@@ -560,6 +562,41 @@ class LibraryView(QWidget):
         divider1.setObjectName("SidebarDivider")
         divider1.setFixedHeight(1)
 
+        # --- KİTAP ARŞİVİ & İSTATİSTİKLER ÜST GEÇİŞ BUTONLARI ---
+        hub_nav_qss = """
+            QPushButton {
+                background-color: rgba(255, 255, 255, 0.025);
+                color: #CBD5E1;
+                border: 1px solid rgba(255, 255, 255, 0.05);
+                border-radius: 8px;
+                padding: 8px 11px;
+                text-align: left;
+                font-size: 12.5px;
+                font-weight: 600;
+            }
+            QPushButton:hover {
+                background-color: rgba(59, 130, 246, 0.12);
+                color: #F8FAFC;
+                border: 1px solid rgba(59, 130, 246, 0.28);
+            }
+        """
+
+        self.btn_book_archive = QPushButton(f"  {t('sidebar.book_archive')}")
+        self.btn_book_archive.setIcon(load_svg_icon("archive", "#60A5FA", 15))
+        self.btn_book_archive.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_book_archive.setStyleSheet(hub_nav_qss)
+        self.btn_book_archive.clicked.connect(self.open_archive_requested.emit)
+
+        self.btn_statistics = QPushButton(f"  {t('sidebar.statistics')}")
+        self.btn_statistics.setIcon(load_svg_icon("bar-chart", "#60A5FA", 15))
+        self.btn_statistics.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_statistics.setStyleSheet(hub_nav_qss)
+        self.btn_statistics.clicked.connect(self.open_stats_requested.emit)
+
+        divider_hub = QFrame()
+        divider_hub.setObjectName("SidebarDivider")
+        divider_hub.setFixedHeight(1)
+
         # --- KÜTÜPHANELERİM BÖLÜMÜ (DARALTILABİLİR + KAYDIRILABİLİR) ---
         lib_hdr_row = QHBoxLayout()
         lib_hdr_row.setContentsMargins(0, 0, 2, 0)
@@ -615,7 +652,7 @@ class LibraryView(QWidget):
         self.libs_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.libs_scroll.setObjectName("LibraryListScroll")
         self.libs_scroll.setMinimumHeight(40)
-        self.libs_scroll.setMaximumHeight(245)
+        self.libs_scroll.setMaximumHeight(225)
 
         libs_scroll_inner = QWidget()
         libs_scroll_inner.setStyleSheet("background: transparent;")
@@ -711,7 +748,12 @@ class LibraryView(QWidget):
         sb_layout.addLayout(brand_row)
         sb_layout.addSpacing(8)
         sb_layout.addWidget(divider1)
-        sb_layout.addSpacing(6)
+        sb_layout.addSpacing(4)
+        sb_layout.addWidget(self.btn_book_archive)
+        sb_layout.addWidget(self.btn_statistics)
+        sb_layout.addSpacing(4)
+        sb_layout.addWidget(divider_hub)
+        sb_layout.addSpacing(4)
         sb_layout.addLayout(lib_hdr_row)
         sb_layout.addWidget(self.libs_body)
         sb_layout.addSpacing(6)
@@ -890,6 +932,8 @@ class LibraryView(QWidget):
     def retranslate_ui(self):
         self.lbl_brand_sub.setText(t("app.subtitle"))
         self.btn_help.setToolTip(t("help.tooltip"))
+        self.btn_book_archive.setText(f"  {t('sidebar.book_archive')}")
+        self.btn_statistics.setText(f"  {t('sidebar.statistics')}")
         self.libs_header.set_title(t("sidebar.my_libraries"))
         self.btn_add_lib.setText(f" {t('sidebar.add')}")
         self.btn_add_lib.setToolTip(t("sidebar.add_tooltip"))
@@ -977,7 +1021,7 @@ class LibraryView(QWidget):
 
         self.libs_scroll.setVisible(len(libs) > 0)
         if libs:
-            ideal_h = min(245, max(38, len(libs) * 38))
+            ideal_h = min(225, max(38, len(libs) * 38))
             self.libs_scroll.setFixedHeight(ideal_h)
 
         self._filter_sidebar_libraries(self.lib_search_input.text())

@@ -3,6 +3,7 @@ import sys
 import json
 import time
 import uuid
+from datetime import datetime
 from config.i18n import detect_system_language, Translator, SUPPORTED_LANGUAGES
 
 if getattr(sys, "frozen", False):
@@ -45,6 +46,8 @@ class SettingsManager:
     def __init__(self):
         detected_lang = detect_system_language()
         default_voice = "tr-TR-EmelNeural" if detected_lang == "tr" else "en-US-AriaNeural"
+        cur_year = datetime.now().year
+        default_list = f"{cur_year} Okuma Hedefi" if detected_lang == "tr" else f"{cur_year} Reading Goal"
 
         self.data = {
             "libraries": [],
@@ -64,10 +67,15 @@ class SettingsManager:
             "tts_auto_next": True,
             "tts_word_highlight": True,
             "books": {},
-            "annotations": {}
+            "annotations": {},
+            "physical_books": [],
+            "reading_lists": [default_list],
+            "reading_logs": [],
+            "yearly_goal": 24,
         }
         self.load()
         self._migrate_legacy_library()
+        self._ensure_archive_defaults(detected_lang)
 
         # İlk açılışta veya geçersiz kayıt varsa cihaz dilini kontrol et; yoksa 'en' kullan
         lang = self.data.get("language")
@@ -76,6 +84,25 @@ class SettingsManager:
             self.data["language"] = lang
             self.save()
         Translator.set_language(lang)
+
+    @staticmethod
+    def today_display_str() -> str:
+        return datetime.now().strftime("%d.%m.%Y")
+
+    @staticmethod
+    def today_iso_str() -> str:
+        return datetime.now().strftime("%Y-%m-%d")
+
+    def _ensure_archive_defaults(self, detected_lang: str):
+        self.data.setdefault("physical_books", [])
+        self.data.setdefault("reading_logs", [])
+        self.data.setdefault("yearly_goal", 24)
+        cur_year = datetime.now().year
+        lang = self.data.get("language") or detected_lang
+        default_list = f"{cur_year} Okuma Hedefi" if lang == "tr" else f"{cur_year} Reading Goal"
+        rlists = self.data.setdefault("reading_lists", [])
+        if not rlists:
+            rlists.append(default_list)
 
     def load(self):
         if os.path.exists(SETTINGS_FILE):
@@ -195,7 +222,7 @@ class SettingsManager:
         lib = self.get_library(lib_id)
         return list(lib.get("books", [])) if lib else []
 
-    # --- FAVORİLER & KİTAP DURUMU ---
+    # --- FAVORİLER & DİJİTAL KİTAP DURUMU ---
     def is_favorite(self, file_path) -> bool:
         return file_path in self.data.get("favorites", [])
 
@@ -220,13 +247,23 @@ class SettingsManager:
         self.save()
 
     def get_book_state(self, file_path):
-        return self.data["books"].get(file_path, {
+        default_state = {
             "page": 0,
             "total_pages": 0,
             "last_opened": 0,
             "title": "",
-            "author": ""
-        })
+            "author": "",
+            "publisher": "",
+            "reading_list": "",
+            "finished_date": "",
+            "status_override": "",
+        }
+        saved = self.data.get("books", {}).get(file_path)
+        if not saved:
+            return default_state
+        merged = dict(default_state)
+        merged.update(saved)
+        return merged
 
     def update_book_progress(self, file_path, page, total_pages, title="", author=""):
         state = self.get_book_state(file_path)
@@ -238,9 +275,16 @@ class SettingsManager:
         if author:
             state["author"] = author
 
-        self.data["books"][file_path] = state
+        if total_pages > 1 and page >= total_pages - 1:
+            if not state.get("finished_date"):
+                state["finished_date"] = self.today_display_str()
+            state["status_override"] = ""
+        elif page > 0 and state.get("status_override") == "unread":
+            state["status_override"] = ""
 
-        recent = [p for p in self.data["recent_books"] if p != file_path]
+        self.data.setdefault("books", {})[file_path] = state
+
+        recent = [p for p in self.data.get("recent_books", []) if p != file_path]
         recent.insert(0, file_path)
         self.data["recent_books"] = recent[:40]
         self.save()
@@ -248,19 +292,279 @@ class SettingsManager:
     def mark_book_completed(self, file_path: str, total_pages: int):
         total = max(1, int(total_pages))
         state = self.get_book_state(file_path)
+        prev_page = int(state.get("page", 0))
         state["page"] = max(0, total - 1)
         state["total_pages"] = total
         state["last_opened"] = time.time()
-        self.data["books"][file_path] = state
+        state["status_override"] = "completed"
+        if not state.get("finished_date"):
+            state["finished_date"] = self.today_display_str()
+        self.data.setdefault("books", {})[file_path] = state
         self.save()
+
+        diff = max(0, (total - 1) - prev_page)
+        if diff > 0:
+            self.log_reading_activity(file_path, "digital", pages_read=diff, seconds=0, autosave=True)
 
     def reset_book_progress(self, file_path: str):
         state = self.get_book_state(file_path)
         state["page"] = 0
         state["last_opened"] = 0
-        self.data["books"][file_path] = state
+        state["finished_date"] = ""
+        state["status_override"] = ""
+        self.data.setdefault("books", {})[file_path] = state
         self.data["recent_books"] = [p for p in self.data.get("recent_books", []) if p != file_path]
         self.save()
+
+    def update_digital_book_archive_meta(
+        self,
+        file_path: str,
+        title: str,
+        author: str,
+        publisher: str,
+        status: str,
+        current_page_1based: int,
+        total_pages: int,
+        reading_list: str,
+        finished_date: str,
+    ):
+        """Arşiv tablosundan dijital (PDF) bir kitabın arşiv ve ilerleme bilgilerini günceller."""
+        total = max(1, int(total_pages))
+        state = self.get_book_state(file_path)
+        old_page_1b = (int(state.get("page", 0)) + 1) if int(state.get("page", 0)) > 0 else 0
+
+        if status == "unread":
+            state["page"] = 0
+            state["status_override"] = "unread"
+            state["finished_date"] = ""
+            new_page_1b = 0
+        elif status == "completed":
+            state["page"] = max(0, total - 1)
+            state["status_override"] = "completed"
+            state["finished_date"] = finished_date.strip() or state.get("finished_date") or self.today_display_str()
+            state["last_opened"] = state.get("last_opened") or time.time()
+            new_page_1b = total
+        else:
+            clamped_1b = max(1, min(total - 1 if total > 1 else 1, int(current_page_1based or 1)))
+            state["page"] = max(0, clamped_1b - 1)
+            state["status_override"] = "reading"
+            state["finished_date"] = finished_date.strip()
+            state["last_opened"] = time.time()
+            new_page_1b = clamped_1b
+
+        state["total_pages"] = total
+        state["title"] = title.strip()
+        state["author"] = author.strip()
+        state["publisher"] = publisher.strip()
+        state["reading_list"] = reading_list.strip()
+
+        if reading_list.strip():
+            self.ensure_reading_list(reading_list.strip(), autosave=False)
+
+        # Kütüphane kataloglarındaki başlık/yazar bilgisini de senkron tut
+        for lib in self.get_libraries():
+            for b in lib.get("books", []):
+                if b.get("file_path") == file_path:
+                    if title.strip():
+                        b["title"] = title.strip()
+                    b["author"] = author.strip()
+
+        self.data.setdefault("books", {})[file_path] = state
+
+        diff = max(0, new_page_1b - old_page_1b)
+        if diff > 0:
+            self.log_reading_activity(file_path, "digital", pages_read=diff, seconds=0, autosave=False)
+
+        self.save()
+
+    # --- OKUMA LİSTELERİ VE FİZİKSEL KİTAP YÖNETİMİ ---
+    def get_reading_lists(self) -> list:
+        rlists = list(self.data.setdefault("reading_lists", []))
+        seen = set(rlists)
+
+        for pb in self.data.get("physical_books", []):
+            rl = (pb.get("reading_list") or "").strip()
+            if rl and rl not in seen:
+                seen.add(rl)
+                rlists.append(rl)
+
+        for st in self.data.get("books", {}).values():
+            rl = (st.get("reading_list") or "").strip()
+            if rl and rl not in seen:
+                seen.add(rl)
+                rlists.append(rl)
+
+        return rlists
+
+    def ensure_reading_list(self, name: str, autosave: bool = True):
+        cleaned = (name or "").strip()
+        if not cleaned:
+            return
+        rlists = self.data.setdefault("reading_lists", [])
+        if cleaned not in rlists:
+            rlists.append(cleaned)
+            if autosave:
+                self.save()
+
+    def get_physical_books(self) -> list:
+        return self.data.setdefault("physical_books", [])
+
+    def get_physical_book(self, book_id: str):
+        for b in self.get_physical_books():
+            if b.get("id") == book_id:
+                return b
+        return None
+
+    def add_physical_book(
+        self,
+        title: str,
+        author: str,
+        publisher: str,
+        status: str,
+        current_page: int,
+        total_pages: int,
+        reading_list: str,
+        finished_date: str,
+    ) -> dict:
+        total = max(1, int(total_pages or 1))
+        cur = max(0, min(total, int(current_page or 0)))
+
+        if status == "completed":
+            cur = total
+            fin_date = finished_date.strip() or self.today_display_str()
+        elif status == "unread":
+            cur = 0
+            fin_date = ""
+        else:
+            if cur <= 0:
+                cur = 1
+            elif cur >= total and total > 1:
+                status = "completed"
+                fin_date = finished_date.strip() or self.today_display_str()
+            else:
+                fin_date = finished_date.strip()
+
+        if reading_list.strip():
+            self.ensure_reading_list(reading_list.strip(), autosave=False)
+
+        item = {
+            "id": f"phys_{uuid.uuid4().hex[:10]}",
+            "title": title.strip(),
+            "author": author.strip(),
+            "publisher": publisher.strip(),
+            "status": status,
+            "current_page": cur,
+            "total_pages": total,
+            "reading_list": reading_list.strip(),
+            "finished_date": fin_date,
+            "created_at": time.time(),
+            "updated_at": time.time(),
+        }
+        self.get_physical_books().insert(0, item)
+
+        if cur > 0:
+            self.log_reading_activity(item["id"], "physical", pages_read=cur, seconds=0, autosave=False)
+
+        self.save()
+        return item
+
+    def update_physical_book(
+        self,
+        book_id: str,
+        title: str,
+        author: str,
+        publisher: str,
+        status: str,
+        current_page: int,
+        total_pages: int,
+        reading_list: str,
+        finished_date: str,
+    ):
+        target = self.get_physical_book(book_id)
+        if target is None:
+            return
+
+        prev_page = int(target.get("current_page", 0))
+        total = max(1, int(total_pages or 1))
+        cur = max(0, min(total, int(current_page or 0)))
+
+        if status == "completed":
+            cur = total
+            fin_date = finished_date.strip() or target.get("finished_date") or self.today_display_str()
+        elif status == "unread":
+            cur = 0
+            fin_date = ""
+        else:
+            if cur >= total and total > 1:
+                status = "completed"
+                fin_date = finished_date.strip() or target.get("finished_date") or self.today_display_str()
+            else:
+                if cur <= 0:
+                    cur = 1
+                fin_date = finished_date.strip()
+
+        if reading_list.strip():
+            self.ensure_reading_list(reading_list.strip(), autosave=False)
+
+        target["title"] = title.strip()
+        target["author"] = author.strip()
+        target["publisher"] = publisher.strip()
+        target["status"] = status
+        target["current_page"] = cur
+        target["total_pages"] = total
+        target["reading_list"] = reading_list.strip()
+        target["finished_date"] = fin_date
+        target["updated_at"] = time.time()
+
+        diff = max(0, cur - prev_page)
+        if diff > 0:
+            self.log_reading_activity(book_id, "physical", pages_read=diff, seconds=0, autosave=False)
+
+        self.save()
+
+    def remove_physical_book(self, book_id: str):
+        self.data["physical_books"] = [
+            b for b in self.get_physical_books() if b.get("id") != book_id
+        ]
+        self.save()
+
+    # --- OKUMA AKTİVİTE GÜNLÜĞÜ (İSTATİSTİKLER İÇİN) ---
+    def log_reading_activity(
+        self,
+        book_ref: str,
+        book_type: str,
+        pages_read: int = 0,
+        seconds: int = 0,
+        autosave: bool = True,
+    ):
+        pages = max(0, int(pages_read))
+        secs = max(0, int(seconds))
+        if pages == 0 and secs < 15:
+            return
+
+        today = self.today_iso_str()
+        logs = self.data.setdefault("reading_logs", [])
+
+        # Aynı gün, aynı kitap için tek satırda birleştirerek JSON şişmesini önler
+        for entry in reversed(logs):
+            if entry.get("date") == today and entry.get("book_ref") == book_ref:
+                entry["pages"] = int(entry.get("pages", 0)) + pages
+                entry["seconds"] = int(entry.get("seconds", 0)) + secs
+                if autosave:
+                    self.save()
+                return
+
+        logs.append({
+            "date": today,
+            "book_ref": book_ref,
+            "book_type": book_type,  # 'digital' | 'physical'
+            "pages": pages,
+            "seconds": secs,
+        })
+        if len(logs) > 5000:
+            self.data["reading_logs"] = logs[-5000:]
+        if autosave:
+            self.save()
 
     # --- YER İMLERİ, VURGULAR VE NOTLAR ---
     def get_book_annotations(self, file_path) -> dict:
@@ -323,6 +627,7 @@ class SettingsManager:
             "text": text.strip(),
             "created_at": time.time()
         }
+        self.get_book_annotations(file_path)["highlights"]
         self.get_book_annotations(file_path)["page_notes"].append(item)
         self.save()
         return item

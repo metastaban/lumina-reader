@@ -1,0 +1,1044 @@
+import os
+from PySide6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame,
+    QLineEdit, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
+    QDialog, QSpinBox, QMessageBox, QMenu, QProgressBar
+)
+from PySide6.QtGui import QCursor, QAction, QColor
+from PySide6.QtCore import Qt, Signal
+from config.i18n import t
+from ui.components import load_svg_icon, ModernComboBox, SegmentedControl
+from ui.book_card import BookCard
+
+
+class _NumericSortItem(QTableWidgetItem):
+    """Sayısal veya özel anahtar değerine göre doğru sıralama yapan tablo hücresi."""
+
+    def __init__(self, text: str = "", sort_key=0):
+        super().__init__(text)
+        self._sort_key = sort_key
+
+    def __lt__(self, other):
+        if isinstance(other, _NumericSortItem):
+            try:
+                return self._sort_key < other._sort_key
+            except TypeError:
+                return str(self._sort_key) < str(other._sort_key)
+        return super().__lt__(other)
+
+
+class ArchiveBookDialog(QDialog):
+    """Fiziksel kitap ekleme/düzenleme ve dijital kitap arşiv bilgisi düzenleme penceresi."""
+
+    def __init__(self, settings, mode: str = "add_physical", book_data: dict = None, parent=None):
+        super().__init__(parent)
+        self.settings = settings
+        self.mode = mode  # "add_physical" | "edit_physical" | "edit_digital"
+        self.book_data = book_data or {}
+
+        if mode == "add_physical":
+            win_title = t("archive.dialog.add_title")
+        elif mode == "edit_physical":
+            win_title = t("archive.dialog.edit_physical_title")
+        else:
+            win_title = t("archive.dialog.edit_digital_title")
+
+        self.setWindowTitle(win_title)
+        self.setFixedWidth(500)
+        self.setObjectName("StyledDialog")
+
+        self._build_ui(win_title)
+        self._populate_initial()
+
+    def _build_ui(self, win_title: str):
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 22, 24, 22)
+        layout.setSpacing(13)
+
+        # Başlık Satırı
+        hdr_row = QHBoxLayout()
+        hdr_row.setSpacing(10)
+        lbl_ico = QLabel()
+        lbl_ico.setFixedSize(32, 32)
+        lbl_ico.setAlignment(Qt.AlignCenter)
+        lbl_ico.setStyleSheet(
+            "background-color: rgba(59, 130, 246, 0.14); "
+            "border: 1px solid rgba(59, 130, 246, 0.25); border-radius: 8px;"
+        )
+        ico_name = "book-open" if self.mode != "edit_digital" else "edit"
+        lbl_ico.setPixmap(load_svg_icon(ico_name, "#60A5FA", 16).pixmap(16, 16))
+
+        lbl_hdr = QLabel(win_title)
+        lbl_hdr.setStyleSheet("font-size: 16.5px; font-weight: 700; color: #FAFAFA;")
+        hdr_row.addWidget(lbl_ico)
+        hdr_row.addWidget(lbl_hdr)
+        hdr_row.addStretch()
+        layout.addLayout(hdr_row)
+
+        label_css = "font-size: 12px; font-weight: 600; color: #D4D4D8;"
+        spin_css = """
+            QSpinBox {
+                background-color: #12141C;
+                color: #F4F4F5;
+                border: 1px solid rgba(255, 255, 255, 0.08);
+                border-radius: 8px;
+                padding: 6px 10px;
+                font-size: 12.5px;
+                font-weight: 600;
+            }
+            QSpinBox:focus {
+                border: 1px solid #3B82F6;
+            }
+            QSpinBox:disabled {
+                color: #52525B;
+                background-color: #0D0F15;
+            }
+        """
+
+        # 1. Kitap Adı
+        lbl_title = QLabel(t("archive.dialog.field.title"))
+        lbl_title.setStyleSheet(label_css)
+        self.inp_title = QLineEdit()
+        self.inp_title.setObjectName("SearchInput")
+        self.inp_title.setPlaceholderText(t("archive.dialog.field.title_ph"))
+        layout.addWidget(lbl_title)
+        layout.addWidget(self.inp_title)
+
+        # 2. Yazar & Yayınevi (Yan Yana)
+        row_ap = QHBoxLayout()
+        row_ap.setSpacing(12)
+
+        col_author = QVBoxLayout()
+        col_author.setSpacing(5)
+        lbl_author = QLabel(t("archive.dialog.field.author"))
+        lbl_author.setStyleSheet(label_css)
+        self.inp_author = QLineEdit()
+        self.inp_author.setObjectName("SearchInput")
+        self.inp_author.setPlaceholderText(t("archive.dialog.field.author_ph"))
+        col_author.addWidget(lbl_author)
+        col_author.addWidget(self.inp_author)
+
+        col_pub = QVBoxLayout()
+        col_pub.setSpacing(5)
+        lbl_pub = QLabel(t("archive.dialog.field.publisher"))
+        lbl_pub.setStyleSheet(label_css)
+        self.inp_publisher = QLineEdit()
+        self.inp_publisher.setObjectName("SearchInput")
+        self.inp_publisher.setPlaceholderText(t("archive.dialog.field.publisher_ph"))
+        col_pub.addWidget(lbl_pub)
+        col_pub.addWidget(self.inp_publisher)
+
+        row_ap.addLayout(col_author, 1)
+        row_ap.addLayout(col_pub, 1)
+        layout.addLayout(row_ap)
+
+        # 3. Okuma Durumu (Segmented Control)
+        lbl_status = QLabel(t("archive.dialog.field.status"))
+        lbl_status.setStyleSheet(label_css)
+        self.seg_status = SegmentedControl([
+            ("unread", t("archive.status.unread")),
+            ("reading", t("archive.status.reading")),
+            ("completed", t("archive.status.completed")),
+        ])
+        self.seg_status.set_value("unread")
+        self.seg_status.changed.connect(self._on_status_changed)
+        layout.addWidget(lbl_status)
+        layout.addWidget(self.seg_status)
+
+        # 4. Güncel Sayfa & Toplam Sayfa
+        row_pages = QHBoxLayout()
+        row_pages.setSpacing(12)
+
+        col_cur = QVBoxLayout()
+        col_cur.setSpacing(5)
+        lbl_cur = QLabel(t("archive.dialog.field.current_page"))
+        lbl_cur.setStyleSheet(label_css)
+        self.spn_current = QSpinBox()
+        self.spn_current.setRange(0, 50000)
+        self.spn_current.setStyleSheet(spin_css)
+        self.spn_current.valueChanged.connect(self._on_current_page_edited)
+        col_cur.addWidget(lbl_cur)
+        col_cur.addWidget(self.spn_current)
+
+        col_tot = QVBoxLayout()
+        col_tot.setSpacing(5)
+        lbl_tot = QLabel(t("archive.dialog.field.total_pages"))
+        lbl_tot.setStyleSheet(label_css)
+        self.spn_total = QSpinBox()
+        self.spn_total.setRange(1, 50000)
+        self.spn_total.setValue(300)
+        self.spn_total.setStyleSheet(spin_css)
+        if self.mode == "edit_digital":
+            self.spn_total.setEnabled(False)
+        self.spn_total.valueChanged.connect(self._on_total_pages_edited)
+        col_tot.addWidget(lbl_tot)
+        col_tot.addWidget(self.spn_total)
+
+        row_pages.addLayout(col_cur, 1)
+        row_pages.addLayout(col_tot, 1)
+        layout.addLayout(row_pages)
+
+        # 5. Okuma Listesi (Hızlı Seçim + Yeni Liste Yazma)
+        lbl_rlist = QLabel(t("archive.dialog.field.reading_list"))
+        lbl_rlist.setStyleSheet(label_css)
+        layout.addWidget(lbl_rlist)
+
+        row_rlist = QHBoxLayout()
+        row_rlist.setSpacing(8)
+        self.inp_reading_list = QLineEdit()
+        self.inp_reading_list.setObjectName("SearchInput")
+        self.inp_reading_list.setPlaceholderText(t("archive.dialog.field.reading_list_ph"))
+
+        self.cmb_presets = ModernComboBox()
+        self.cmb_presets.setFixedWidth(165)
+        rlists = self.settings.get_reading_lists()
+        self.cmb_presets.addItem("—", "")
+        for rl in rlists:
+            self.cmb_presets.addItem(rl, rl)
+        self.cmb_presets.currentIndexChanged.connect(self._on_preset_list_picked)
+
+        row_rlist.addWidget(self.inp_reading_list, 1)
+        row_rlist.addWidget(self.cmb_presets)
+        layout.addLayout(row_rlist)
+
+        # 6. Bitirme Tarihi
+        lbl_fdate = QLabel(t("archive.dialog.field.finished_date"))
+        lbl_fdate.setStyleSheet(label_css)
+        layout.addWidget(lbl_fdate)
+
+        row_date = QHBoxLayout()
+        row_date.setSpacing(8)
+        self.inp_finished_date = QLineEdit()
+        self.inp_finished_date.setObjectName("SearchInput")
+        self.inp_finished_date.setPlaceholderText(t("archive.dialog.field.finished_date_ph"))
+
+        btn_today = QPushButton(t("archive.dialog.today_btn"))
+        btn_today.setObjectName("GhostBtn")
+        btn_today.setCursor(QCursor(Qt.PointingHandCursor))
+        btn_today.clicked.connect(lambda: self.inp_finished_date.setText(self.settings.today_display_str()))
+
+        row_date.addWidget(self.inp_finished_date, 1)
+        row_date.addWidget(btn_today)
+        layout.addLayout(row_date)
+
+        self.lbl_err = QLabel("")
+        self.lbl_err.setStyleSheet("color: #F87171; font-size: 12px; font-weight: 500;")
+        self.lbl_err.hide()
+        layout.addWidget(self.lbl_err)
+
+        # Alt Aksiyon Butonları
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(8)
+        btn_row.addStretch()
+
+        btn_cancel = QPushButton(t("dialog.cancel"))
+        btn_cancel.setObjectName("GhostBtn")
+        btn_cancel.setCursor(QCursor(Qt.PointingHandCursor))
+        btn_cancel.clicked.connect(self.reject)
+
+        btn_save = QPushButton(t("dialog.save"))
+        btn_save.setObjectName("PrimaryBtn")
+        btn_save.setCursor(QCursor(Qt.PointingHandCursor))
+        btn_save.clicked.connect(self._validate_and_accept)
+
+        btn_row.addWidget(btn_cancel)
+        btn_row.addWidget(btn_save)
+        layout.addSpacing(4)
+        layout.addLayout(btn_row)
+
+    def _populate_initial(self):
+        rlists = self.settings.get_reading_lists()
+        default_rl = rlists[0] if (self.mode == "add_physical" and rlists) else ""
+
+        if not self.book_data:
+            self.inp_reading_list.setText(default_rl)
+            idx = self.cmb_presets.findData(default_rl)
+            if idx >= 0:
+                self.cmb_presets.blockSignals(True)
+                self.cmb_presets.setCurrentIndex(idx)
+                self.cmb_presets.blockSignals(False)
+            self.inp_title.setFocus()
+            return
+
+        self.inp_title.setText(self.book_data.get("title", ""))
+        self.inp_author.setText(self.book_data.get("author", ""))
+        self.inp_publisher.setText(self.book_data.get("publisher", ""))
+
+        tot = max(1, int(self.book_data.get("total_pages", 300)))
+        cur = max(0, min(tot, int(self.book_data.get("current_page", 0))))
+        st = self.book_data.get("status", "unread")
+
+        self.spn_total.blockSignals(True)
+        self.spn_current.blockSignals(True)
+        self.spn_total.setValue(tot)
+        self.spn_current.setMaximum(tot)
+        self.spn_current.setValue(cur)
+        self.spn_total.blockSignals(False)
+        self.spn_current.blockSignals(False)
+
+        self.seg_status.set_value(st)
+        rl_val = self.book_data.get("reading_list", "")
+        self.inp_reading_list.setText(rl_val)
+        idx = self.cmb_presets.findData(rl_val)
+        if idx >= 0:
+            self.cmb_presets.blockSignals(True)
+            self.cmb_presets.setCurrentIndex(idx)
+            self.cmb_presets.blockSignals(False)
+
+        self.inp_finished_date.setText(self.book_data.get("finished_date", ""))
+
+    def _on_preset_list_picked(self):
+        val = self.cmb_presets.currentData()
+        if val:
+            self.inp_reading_list.setText(val)
+
+    def _on_status_changed(self, status_key: str):
+        tot = self.spn_total.value()
+        self.spn_current.blockSignals(True)
+        if status_key == "unread":
+            self.spn_current.setValue(0)
+        elif status_key == "completed":
+            self.spn_current.setValue(tot)
+            if not self.inp_finished_date.text().strip():
+                self.inp_finished_date.setText(self.settings.today_display_str())
+        elif status_key == "reading":
+            if self.spn_current.value() == 0 or self.spn_current.value() >= tot:
+                self.spn_current.setValue(min(1, tot))
+        self.spn_current.blockSignals(False)
+
+    def _on_total_pages_edited(self, new_tot: int):
+        self.spn_current.setMaximum(max(1, new_tot))
+        if self.seg_status.buttons["completed"].isChecked():
+            self.spn_current.blockSignals(True)
+            self.spn_current.setValue(new_tot)
+            self.spn_current.blockSignals(False)
+
+    def _on_current_page_edited(self, cur_val: int):
+        tot = self.spn_total.value()
+        if cur_val <= 0:
+            self.seg_status.set_value("unread")
+        elif cur_val >= tot and tot > 1:
+            self.seg_status.set_value("completed")
+            if not self.inp_finished_date.text().strip():
+                self.inp_finished_date.setText(self.settings.today_display_str())
+        else:
+            self.seg_status.set_value("reading")
+
+    def _current_status_value(self) -> str:
+        for k, btn in self.seg_status.buttons.items():
+            if btn.isChecked():
+                return k
+        return "unread"
+
+    def _validate_and_accept(self):
+        if not self.inp_title.text().strip():
+            self.lbl_err.setText(t("archive.dialog.err_title_required"))
+            self.lbl_err.show()
+            self.inp_title.setFocus()
+            return
+        self.accept()
+
+    def get_payload(self) -> dict:
+        return {
+            "title": self.inp_title.text().strip(),
+            "author": self.inp_author.text().strip(),
+            "publisher": self.inp_publisher.text().strip(),
+            "status": self._current_status_value(),
+            "current_page": int(self.spn_current.value()),
+            "total_pages": int(self.spn_total.value()),
+            "reading_list": self.inp_reading_list.text().strip(),
+            "finished_date": self.inp_finished_date.text().strip(),
+        }
+
+
+class ArchiveView(QWidget):
+    """Dijital PDF kitapları ve manuel fiziksel kitapları birleşik tabloda listeleyen ekran."""
+    back_to_library = Signal()
+    open_book_requested = Signal(str)
+    archive_modified = Signal()
+
+    def __init__(self, settings, parent=None):
+        super().__init__(parent)
+        self.settings = settings
+        self._all_rows = []
+        self._filtered_rows = []
+        self._build_ui()
+
+    def _build_ui(self):
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        # Üst Bar
+        top_bar = QFrame()
+        top_bar.setObjectName("ReaderTopBar")
+        top_bar.setFixedHeight(56)
+        tb = QHBoxLayout(top_bar)
+        tb.setContentsMargins(24, 0, 24, 0)
+
+        self.btn_back = QPushButton(f" {t('archive.back')}")
+        self.btn_back.setIcon(load_svg_icon("chevron-left", "#E4E6EB", 16))
+        self.btn_back.setObjectName("GhostBtn")
+        self.btn_back.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_back.clicked.connect(self.back_to_library.emit)
+
+        tb.addWidget(self.btn_back)
+        tb.addStretch()
+
+        self.btn_add_physical = QPushButton(f" {t('archive.add_physical')}")
+        self.btn_add_physical.setIcon(load_svg_icon("plus", "#FFFFFF", 15))
+        self.btn_add_physical.setObjectName("PrimaryBtn")
+        self.btn_add_physical.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_add_physical.clicked.connect(self._on_add_physical_clicked)
+        tb.addWidget(self.btn_add_physical)
+
+        # Ana İçerik Alanı
+        body = QWidget()
+        body.setStyleSheet("background: transparent;")
+        b_layout = QVBoxLayout(body)
+        b_layout.setContentsMargins(32, 24, 32, 28)
+        b_layout.setSpacing(18)
+
+        # Başlık & Özet Sayaç
+        hdr_row = QHBoxLayout()
+        hdr_col = QVBoxLayout()
+        hdr_col.setSpacing(3)
+
+        self.lbl_title = QLabel(t("archive.title"))
+        self.lbl_title.setStyleSheet("font-size: 25px; font-weight: 700; color: #F8FAFC; letter-spacing: -0.4px;")
+        self.lbl_subtitle = QLabel(t("archive.subtitle"))
+        self.lbl_subtitle.setStyleSheet("font-size: 13px; color: #64748B;")
+
+        hdr_col.addWidget(self.lbl_title)
+        hdr_col.addWidget(self.lbl_subtitle)
+
+        self.lbl_summary = QLabel("")
+        self.lbl_summary.setStyleSheet(
+            "background-color: #12141C; color: #94A3B8; "
+            "border: 1px solid rgba(255, 255, 255, 0.06); "
+            "border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600;"
+        )
+
+        hdr_row.addLayout(hdr_col)
+        hdr_row.addStretch()
+        hdr_row.addWidget(self.lbl_summary, 0, Qt.AlignVCenter)
+        b_layout.addLayout(hdr_row)
+
+        # Filtre Çubuğu
+        filter_row = QHBoxLayout()
+        filter_row.setSpacing(10)
+
+        self.search_input = QLineEdit()
+        self.search_input.setObjectName("SearchInput")
+        self.search_input.setPlaceholderText(t("archive.search_placeholder"))
+        self.search_input.setClearButtonEnabled(True)
+        self.search_input.setMinimumWidth(260)
+        search_act = QAction(load_svg_icon("search", "#64748B", 14), "", self.search_input)
+        self.search_input.addAction(search_act, QLineEdit.LeadingPosition)
+        self.search_input.textChanged.connect(self._apply_filters)
+
+        self.seg_type = SegmentedControl([
+            ("all", t("archive.filter.type_all")),
+            ("digital", t("archive.filter.type_digital")),
+            ("physical", t("archive.filter.type_physical")),
+        ])
+        self.seg_type.set_value("all")
+        self.seg_type.changed.connect(lambda _: self._apply_filters())
+
+        self.cmb_status = ModernComboBox()
+        self.cmb_status.setMinimumWidth(155)
+        self._populate_status_combo()
+        self.cmb_status.currentIndexChanged.connect(self._apply_filters)
+
+        self.cmb_list = ModernComboBox()
+        self.cmb_list.setMinimumWidth(195)
+        self._populate_reading_list_combo()
+        self.cmb_list.currentIndexChanged.connect(self._apply_filters)
+
+        filter_row.addWidget(self.search_input, 1)
+        filter_row.addWidget(self.seg_type)
+        filter_row.addWidget(self.cmb_status)
+        filter_row.addWidget(self.cmb_list)
+        b_layout.addLayout(filter_row)
+
+        # Tablo Çerçevesi
+        table_card = QFrame()
+        table_card.setObjectName("SettingsCard")
+        tc_layout = QVBoxLayout(table_card)
+        tc_layout.setContentsMargins(1, 1, 1, 1)
+        tc_layout.setSpacing(0)
+
+        self.table = QTableWidget(0, 8)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setFocusPolicy(Qt.NoFocus)
+        self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(False)
+        self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(48)
+        self.table.setSortingEnabled(True)
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._on_table_context_menu)
+        self.table.cellDoubleClicked.connect(self._on_row_double_clicked)
+
+        self.table.setStyleSheet("""
+            QTableWidget {
+                background-color: #0E1017;
+                color: #E4E6EB;
+                border: none;
+                border-radius: 11px;
+                font-size: 12.5px;
+            }
+            QTableWidget::item {
+                padding: 6px 12px;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+            }
+            QTableWidget::item:selected {
+                background-color: rgba(59, 130, 246, 0.14);
+                color: #F8FAFC;
+            }
+            QHeaderView::section {
+                background-color: #131620;
+                color: #94A3B8;
+                font-size: 11.5px;
+                font-weight: 700;
+                letter-spacing: 0.4px;
+                padding: 10px 12px;
+                border: none;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            }
+            QHeaderView::section:hover {
+                color: #E2E8F0;
+                background-color: #171B27;
+            }
+        """)
+
+        header = self.table.horizontalHeader()
+        header.setHighlightSections(False)
+        header.setSectionResizeMode(0, QHeaderView.Stretch)            # Kitap Adı
+        header.setSectionResizeMode(1, QHeaderView.Interactive)        # Yazar
+        header.setSectionResizeMode(2, QHeaderView.Interactive)        # Yayınevi
+        header.setSectionResizeMode(3, QHeaderView.Fixed)              # Durum
+        header.setSectionResizeMode(4, QHeaderView.Fixed)              # İlerleme
+        header.setSectionResizeMode(5, QHeaderView.Fixed)              # Toplam Sayfa
+        header.setSectionResizeMode(6, QHeaderView.Interactive)        # Okuma Listesi
+        header.setSectionResizeMode(7, QHeaderView.Fixed)              # Bitirme Tarihi
+
+        self.table.setColumnWidth(1, 175)
+        self.table.setColumnWidth(2, 160)
+        self.table.setColumnWidth(3, 132)
+        self.table.setColumnWidth(4, 168)
+        self.table.setColumnWidth(5, 112)
+        self.table.setColumnWidth(6, 175)
+        self.table.setColumnWidth(7, 122)
+
+        self._update_column_headers()
+
+        self.lbl_empty = QLabel(t("archive.empty"))
+        self.lbl_empty.setAlignment(Qt.AlignCenter)
+        self.lbl_empty.setWordWrap(True)
+        self.lbl_empty.setStyleSheet("color: #64748B; font-size: 13px; padding: 48px 24px;")
+        self.lbl_empty.hide()
+
+        tc_layout.addWidget(self.table, 1)
+        tc_layout.addWidget(self.lbl_empty)
+        b_layout.addWidget(table_card, 1)
+
+        root.addWidget(top_bar)
+        root.addWidget(body, 1)
+
+    def _populate_status_combo(self):
+        prev = self.cmb_status.currentData()
+        self.cmb_status.blockSignals(True)
+        self.cmb_status.clear()
+        self.cmb_status.addItem(t("archive.filter.status_all"), "all")
+        self.cmb_status.addItem(t("archive.status.reading"), "reading")
+        self.cmb_status.addItem(t("archive.status.unread"), "unread")
+        self.cmb_status.addItem(t("archive.status.completed"), "completed")
+        idx = self.cmb_status.findData(prev if prev else "all")
+        self.cmb_status.setCurrentIndex(max(0, idx))
+        self.cmb_status.blockSignals(False)
+
+    def _populate_reading_list_combo(self):
+        prev = self.cmb_list.currentData()
+        self.cmb_list.blockSignals(True)
+        self.cmb_list.clear()
+        self.cmb_list.addItem(t("archive.filter.list_all"), "all")
+        for rl in self.settings.get_reading_lists():
+            self.cmb_list.addItem(rl, rl)
+        idx = self.cmb_list.findData(prev if prev else "all")
+        self.cmb_list.setCurrentIndex(max(0, idx))
+        self.cmb_list.blockSignals(False)
+
+    def _update_column_headers(self):
+        self.table.setHorizontalHeaderLabels([
+            t("archive.col.title"),
+            t("archive.col.author"),
+            t("archive.col.publisher"),
+            t("archive.col.status"),
+            t("archive.col.progress"),
+            t("archive.col.total_pages"),
+            t("archive.col.reading_list"),
+            t("archive.col.finished_date"),
+        ])
+
+    # =========================================================================
+    # VERİ DERLEME VE TABLO ÇİZİMİ
+    # =========================================================================
+    def refresh_data(self):
+        self._populate_reading_list_combo()
+        rows = []
+
+        # 1. Tüm Dijital (PDF) Kitaplar
+        digital_books = self.settings.get_books_for_library("all")
+        for meta in digital_books:
+            fp = meta.get("file_path", "")
+            if not fp:
+                continue
+            st = self.settings.get_book_state(fp)
+            res_title, res_author = BookCard._resolve_title_author(meta)
+            title = (st.get("title") or res_title or os.path.basename(fp)).strip()
+            author = (st.get("author") or res_author or "").strip()
+            publisher = (st.get("publisher") or "").strip()
+            total = max(1, int(meta.get("total_pages") or st.get("total_pages") or 1))
+            page_0b = int(st.get("page", 0))
+            override = st.get("status_override", "")
+
+            if override == "completed" or (page_0b >= total - 1 and total > 1):
+                status = "completed"
+                cur_page = total
+                percent = 100
+            elif override == "unread" or page_0b <= 0:
+                status = "unread"
+                cur_page = 0
+                percent = 0
+            else:
+                status = "reading"
+                cur_page = min(total, page_0b + 1)
+                percent = max(1, min(99, int((cur_page / total) * 100)))
+
+            rows.append({
+                "book_type": "digital",
+                "id": fp,
+                "file_path": fp,
+                "title": title,
+                "author": author,
+                "publisher": publisher,
+                "status": status,
+                "current_page": cur_page,
+                "total_pages": total,
+                "percent": percent,
+                "reading_list": (st.get("reading_list") or "").strip(),
+                "finished_date": (st.get("finished_date") or "").strip(),
+                "sort_ts": float(st.get("last_opened", 0)),
+            })
+
+        # 2. Manuel Fiziksel Kitaplar
+        for pb in self.settings.get_physical_books():
+            bid = pb.get("id", "")
+            total = max(1, int(pb.get("total_pages", 1)))
+            cur = max(0, min(total, int(pb.get("current_page", 0))))
+            status = pb.get("status", "unread")
+            if status == "completed":
+                cur = total
+                percent = 100
+            elif status == "unread" or cur <= 0:
+                status = "unread"
+                cur = 0
+                percent = 0
+            else:
+                percent = max(1, min(99, int((cur / total) * 100)))
+
+            rows.append({
+                "book_type": "physical",
+                "id": bid,
+                "file_path": "",
+                "title": (pb.get("title") or "").strip(),
+                "author": (pb.get("author") or "").strip(),
+                "publisher": (pb.get("publisher") or "").strip(),
+                "status": status,
+                "current_page": cur,
+                "total_pages": total,
+                "percent": percent,
+                "reading_list": (pb.get("reading_list") or "").strip(),
+                "finished_date": (pb.get("finished_date") or "").strip(),
+                "sort_ts": float(pb.get("updated_at") or pb.get("created_at") or 0),
+            })
+
+        rows.sort(key=lambda r: (r["sort_ts"], r["title"].lower()), reverse=True)
+        self._all_rows = rows
+        self._apply_filters()
+
+    def _selected_type_filter(self) -> str:
+        for k, btn in self.seg_type.buttons.items():
+            if btn.isChecked():
+                return k
+        return "all"
+
+    def _apply_filters(self):
+        q = self.search_input.text().strip().lower()
+        t_filter = self._selected_type_filter()
+        s_filter = self.cmb_status.currentData() or "all"
+        l_filter = self.cmb_list.currentData() or "all"
+
+        filtered = []
+        for r in self._all_rows:
+            if t_filter != "all" and r["book_type"] != t_filter:
+                continue
+            if s_filter != "all" and r["status"] != s_filter:
+                continue
+            if l_filter != "all" and r["reading_list"] != l_filter:
+                continue
+            if q:
+                haystack = (
+                    f"{r['title']} {r['author']} {r['publisher']} {r['reading_list']}"
+                ).lower()
+                if q not in haystack:
+                    continue
+            filtered.append(r)
+
+        self._filtered_rows = filtered
+        dig_count = sum(1 for r in self._all_rows if r["book_type"] == "digital")
+        phy_count = sum(1 for r in self._all_rows if r["book_type"] == "physical")
+        self.lbl_summary.setText(
+            t("archive.summary_counts", shown=len(filtered), digital=dig_count, physical=phy_count)
+        )
+        self._populate_table(filtered)
+
+    def _make_title_cell_widget(self, row_data: dict) -> QWidget:
+        w = QWidget()
+        w.setStyleSheet("background: transparent;")
+        lay = QHBoxLayout(w)
+        lay.setContentsMargins(10, 0, 10, 0)
+        lay.setSpacing(9)
+
+        is_pdf = (row_data["book_type"] == "digital")
+        badge = QLabel(t("archive.badge.pdf") if is_pdf else t("archive.badge.physical"))
+        badge.setAlignment(Qt.AlignCenter)
+        if is_pdf:
+            badge.setStyleSheet(
+                "background-color: rgba(59, 130, 246, 0.15); color: #60A5FA; "
+                "border: 1px solid rgba(59, 130, 246, 0.30); border-radius: 5px; "
+                "padding: 1px 6px; font-size: 10px; font-weight: 700;"
+            )
+        else:
+            badge.setStyleSheet(
+                "background-color: rgba(245, 158, 11, 0.15); color: #FBBF24; "
+                "border: 1px solid rgba(245, 158, 11, 0.32); border-radius: 5px; "
+                "padding: 1px 6px; font-size: 10px; font-weight: 700;"
+            )
+
+        lbl_t = QLabel(row_data["title"])
+        lbl_t.setStyleSheet("color: #F4F4F5; font-size: 13px; font-weight: 600;")
+        lbl_t.setToolTip(row_data["title"])
+
+        lay.addWidget(badge, 0, Qt.AlignVCenter)
+        lay.addWidget(lbl_t, 1, Qt.AlignVCenter)
+        return w
+
+    def _make_status_cell_widget(self, status: str) -> QWidget:
+        w = QWidget()
+        w.setStyleSheet("background: transparent;")
+        lay = QHBoxLayout(w)
+        lay.setContentsMargins(8, 0, 8, 0)
+
+        pill = QLabel()
+        pill.setAlignment(Qt.AlignCenter)
+        if status == "completed":
+            pill.setText(f"●  {t('archive.status.completed')}")
+            pill.setStyleSheet(
+                "background-color: rgba(16, 185, 129, 0.14); color: #34D399; "
+                "border: 1px solid rgba(16, 185, 129, 0.28); border-radius: 6px; "
+                "padding: 3px 9px; font-size: 11px; font-weight: 600;"
+            )
+        elif status == "reading":
+            pill.setText(f"●  {t('archive.status.reading')}")
+            pill.setStyleSheet(
+                "background-color: rgba(59, 130, 246, 0.15); color: #60A5FA; "
+                "border: 1px solid rgba(59, 130, 246, 0.30); border-radius: 6px; "
+                "padding: 3px 9px; font-size: 11px; font-weight: 600;"
+            )
+        else:
+            pill.setText(f"●  {t('archive.status.unread')}")
+            pill.setStyleSheet(
+                "background-color: rgba(255, 255, 255, 0.04); color: #94A3B8; "
+                "border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; "
+                "padding: 3px 9px; font-size: 11px; font-weight: 500;"
+            )
+
+        lay.addWidget(pill, 0, Qt.AlignLeft | Qt.AlignVCenter)
+        lay.addStretch()
+        return w
+
+    def _make_progress_cell_widget(self, cur: int, pct: int) -> QWidget:
+        w = QWidget()
+        w.setStyleSheet("background: transparent;")
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(10, 7, 12, 7)
+        lay.setSpacing(4)
+
+        lbl = QLabel(t("archive.progress_fmt", current=cur, percent=pct))
+        lbl.setStyleSheet("color: #CBD5E1; font-size: 11.5px; font-weight: 600;")
+
+        bar = QProgressBar()
+        bar.setRange(0, 100)
+        bar.setValue(pct)
+        bar.setTextVisible(False)
+        bar.setFixedHeight(4)
+        chunk_col = "#34D399" if pct >= 100 else "#3B82F6"
+        bar.setStyleSheet(f"""
+            QProgressBar {{
+                background-color: rgba(255, 255, 255, 0.07);
+                border: none;
+                border-radius: 2px;
+            }}
+            QProgressBar::chunk {{
+                background-color: {chunk_col};
+                border-radius: 2px;
+            }}
+        """)
+
+        lay.addWidget(lbl)
+        lay.addWidget(bar)
+        return w
+
+    @staticmethod
+    def _parse_date_sort_key(date_str: str) -> tuple:
+        cleaned = (date_str or "").strip()
+        parts = cleaned.replace("/", ".").replace("-", ".").split(".")
+        if len(parts) == 3 and all(p.isdigit() for p in parts):
+            d, m, y = int(parts[0]), int(parts[1]), int(parts[2])
+            if d > 1900:
+                return (1, d, m, y)
+            return (1, y, m, d)
+        return (0, 0, 0, 0)
+
+    def _populate_table(self, rows: list):
+        self.table.setSortingEnabled(False)
+        self.table.clearContents()
+        self.table.setRowCount(len(rows))
+
+        has_rows = len(rows) > 0
+        self.table.setVisible(has_rows)
+        self.lbl_empty.setVisible(not has_rows)
+
+        status_order = {"reading": 2, "completed": 3, "unread": 1}
+
+        for r_idx, r in enumerate(rows):
+            # 0: Kitap Adı (+ Rozet)
+            it_title = _NumericSortItem("", r["title"].lower())
+            it_title.setData(Qt.UserRole, r)
+            self.table.setItem(r_idx, 0, it_title)
+            self.table.setCellWidget(r_idx, 0, self._make_title_cell_widget(r))
+
+            # 1: Yazar
+            author_txt = r["author"] or "—"
+            it_author = _NumericSortItem(author_txt, r["author"].lower() if r["author"] else "zzzz")
+            it_author.setForeground(QColor("#CBD5E1" if r["author"] else "#52525B"))
+            self.table.setItem(r_idx, 1, it_author)
+
+            # 2: Yayınevi
+            pub_txt = r["publisher"] or "—"
+            it_pub = _NumericSortItem(pub_txt, r["publisher"].lower() if r["publisher"] else "zzzz")
+            it_pub.setForeground(QColor("#CBD5E1" if r["publisher"] else "#52525B"))
+            self.table.setItem(r_idx, 2, it_pub)
+
+            # 3: Durum
+            it_status = _NumericSortItem("", status_order.get(r["status"], 0))
+            self.table.setItem(r_idx, 3, it_status)
+            self.table.setCellWidget(r_idx, 3, self._make_status_cell_widget(r["status"]))
+
+            # 4: İlerleme
+            it_prog = _NumericSortItem("", (r["percent"], r["current_page"]))
+            self.table.setItem(r_idx, 4, it_prog)
+            self.table.setCellWidget(r_idx, 4, self._make_progress_cell_widget(r["current_page"], r["percent"]))
+
+            # 5: Toplam Sayfa
+            it_total = _NumericSortItem(str(r["total_pages"]), r["total_pages"])
+            it_total.setTextAlignment(Qt.AlignCenter)
+            it_total.setForeground(QColor("#E2E8F0"))
+            self.table.setItem(r_idx, 5, it_total)
+
+            # 6: Okuma Listesi
+            rl_txt = r["reading_list"] or "—"
+            it_rl = _NumericSortItem(rl_txt, r["reading_list"].lower() if r["reading_list"] else "zzzz")
+            it_rl.setForeground(QColor("#93C5FD" if r["reading_list"] else "#52525B"))
+            self.table.setItem(r_idx, 6, it_rl)
+
+            # 7: Bitirme Tarihi
+            fd_txt = r["finished_date"] or "—"
+            it_fd = _NumericSortItem(fd_txt, self._parse_date_sort_key(r["finished_date"]))
+            it_fd.setTextAlignment(Qt.AlignCenter)
+            it_fd.setForeground(QColor("#34D399" if r["finished_date"] else "#52525B"))
+            self.table.setItem(r_idx, 7, it_fd)
+
+        self.table.setSortingEnabled(True)
+
+    # =========================================================================
+    # KULLANICI ETKİLEŞİMLERİ (EKLE, DÜZENLE, SAĞ TIK)
+    # =========================================================================
+    def _row_data_at(self, row_idx: int):
+        item = self.table.item(row_idx, 0)
+        return item.data(Qt.UserRole) if item is not None else None
+
+    def _on_add_physical_clicked(self):
+        dlg = ArchiveBookDialog(self.settings, mode="add_physical", parent=self)
+        if dlg.exec():
+            p = dlg.get_payload()
+            self.settings.add_physical_book(
+                title=p["title"],
+                author=p["author"],
+                publisher=p["publisher"],
+                status=p["status"],
+                current_page=p["current_page"],
+                total_pages=p["total_pages"],
+                reading_list=p["reading_list"],
+                finished_date=p["finished_date"],
+            )
+            self.refresh_data()
+            self.archive_modified.emit()
+
+    def _edit_row_book(self, row_data: dict):
+        if not row_data:
+            return
+
+        if row_data["book_type"] == "physical":
+            dlg = ArchiveBookDialog(self.settings, mode="edit_physical", book_data=row_data, parent=self)
+            if dlg.exec():
+                p = dlg.get_payload()
+                self.settings.update_physical_book(
+                    book_id=row_data["id"],
+                    title=p["title"],
+                    author=p["author"],
+                    publisher=p["publisher"],
+                    status=p["status"],
+                    current_page=p["current_page"],
+                    total_pages=p["total_pages"],
+                    reading_list=p["reading_list"],
+                    finished_date=p["finished_date"],
+                )
+                self.refresh_data()
+                self.archive_modified.emit()
+        else:
+            dlg = ArchiveBookDialog(self.settings, mode="edit_digital", book_data=row_data, parent=self)
+            if dlg.exec():
+                p = dlg.get_payload()
+                self.settings.update_digital_book_archive_meta(
+                    file_path=row_data["file_path"],
+                    title=p["title"],
+                    author=p["author"],
+                    publisher=p["publisher"],
+                    status=p["status"],
+                    current_page_1based=p["current_page"],
+                    total_pages=row_data["total_pages"],
+                    reading_list=p["reading_list"],
+                    finished_date=p["finished_date"],
+                )
+                self.refresh_data()
+                self.archive_modified.emit()
+
+    def _on_row_double_clicked(self, row_idx: int, _col_idx: int):
+        row_data = self._row_data_at(row_idx)
+        if row_data:
+            self._edit_row_book(row_data)
+
+    def _on_table_context_menu(self, pos):
+        idx = self.table.indexAt(pos)
+        if not idx.isValid():
+            return
+        row_data = self._row_data_at(idx.row())
+        if not row_data:
+            return
+
+        menu = QMenu(self)
+        is_digital = (row_data["book_type"] == "digital")
+
+        act_open = None
+        if is_digital:
+            act_open = menu.addAction(
+                load_svg_icon("book-open", "#60A5FA", 14),
+                t("archive.ctx.open_reader")
+            )
+
+        act_edit = menu.addAction(
+            load_svg_icon("edit", "#E4E6EB", 14),
+            t("archive.ctx.edit")
+        )
+
+        act_complete = menu.addAction(
+            load_svg_icon("check-circle", "#34D399", 14),
+            t("archive.ctx.mark_completed")
+        )
+        act_complete.setEnabled(row_data["status"] != "completed")
+
+        act_delete = None
+        if not is_digital:
+            menu.addSeparator()
+            act_delete = menu.addAction(
+                load_svg_icon("trash", "#F87171", 14),
+                t("archive.ctx.delete_physical")
+            )
+
+        chosen = menu.exec(self.table.viewport().mapToGlobal(pos))
+        if not chosen:
+            return
+
+        if chosen == act_open and is_digital:
+            fp = row_data["file_path"]
+            if os.path.exists(fp):
+                self.open_book_requested.emit(fp)
+            else:
+                QMessageBox.warning(
+                    self,
+                    t("library.missing.title"),
+                    t("library.missing.body", name=os.path.basename(fp))
+                )
+        elif chosen == act_edit:
+            self._edit_row_book(row_data)
+        elif chosen == act_complete:
+            if is_digital:
+                self.settings.mark_book_completed(row_data["file_path"], row_data["total_pages"])
+            else:
+                self.settings.update_physical_book(
+                    book_id=row_data["id"],
+                    title=row_data["title"],
+                    author=row_data["author"],
+                    publisher=row_data["publisher"],
+                    status="completed",
+                    current_page=row_data["total_pages"],
+                    total_pages=row_data["total_pages"],
+                    reading_list=row_data["reading_list"],
+                    finished_date=row_data["finished_date"] or self.settings.today_display_str(),
+                )
+            self.refresh_data()
+            self.archive_modified.emit()
+        elif chosen == act_delete and not is_digital:
+            ans = QMessageBox.question(
+                self,
+                t("archive.confirm_delete.title"),
+                t("archive.confirm_delete.body", title=row_data["title"]),
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if ans == QMessageBox.Yes:
+                self.settings.remove_physical_book(row_data["id"])
+                self.refresh_data()
+                self.archive_modified.emit()
+
+    def retranslate_ui(self):
+        self.btn_back.setText(f" {t('archive.back')}")
+        self.btn_add_physical.setText(f" {t('archive.add_physical')}")
+        self.lbl_title.setText(t("archive.title"))
+        self.lbl_subtitle.setText(t("archive.subtitle"))
+        self.search_input.setPlaceholderText(t("archive.search_placeholder"))
+        self.seg_type.set_labels({
+            "all": t("archive.filter.type_all"),
+            "digital": t("archive.filter.type_digital"),
+            "physical": t("archive.filter.type_physical"),
+        })
+        self._populate_status_combo()
+        self._populate_reading_list_combo()
+        self._update_column_headers()
+        self.lbl_empty.setText(t("archive.empty"))
+        self.refresh_data()

@@ -610,6 +610,10 @@ class ReaderView(QWidget):
         self.is_fullscreen = False
         self._active_selection = None
 
+        self._session_start_ts = 0.0
+        self._session_start_page = 0
+        self._session_max_page = 0
+
         self._flat_toc_nodes = []
         self._flat_toc_data = []
         self._last_wheel_turn_ts = 0.0
@@ -1842,7 +1846,24 @@ class ReaderView(QWidget):
             self.settings.toggle_favorite(self.current_path)
             self._sync_favorite_button()
 
+    def _flush_reading_session(self):
+        if not self.current_path or self._session_start_ts <= 0:
+            return
+        elapsed = max(0, int(time.time() - self._session_start_ts))
+        pages_advanced = max(0, self._session_max_page - self._session_start_page)
+        if pages_advanced > 0 or elapsed >= 15:
+            self.settings.log_reading_activity(
+                self.current_path,
+                "digital",
+                pages_read=pages_advanced,
+                seconds=elapsed,
+                autosave=True,
+            )
+        self._session_start_ts = time.time()
+        self._session_start_page = max(self.current_page, self._session_max_page)
+
     def open_book(self, file_path):
+        self._flush_reading_session()
         self.stop_tts()
         self.close_book_search_if_open()
         self._cancel_active_search_worker()
@@ -1862,6 +1883,10 @@ class ReaderView(QWidget):
                     self.current_page -= 1
             else:
                 self.current_page -= self.current_page % 2
+
+        self._session_start_ts = time.time()
+        self._session_start_page = self.current_page
+        self._session_max_page = self.current_page
 
         self.full_book_title = state.get("title") or os.path.splitext(os.path.basename(file_path))[0]
         self._refresh_elided_title()
@@ -1944,6 +1969,9 @@ class ReaderView(QWidget):
     def request_render(self):
         if self.pdf_service.page_count == 0:
             return
+
+        if self.current_page > self._session_max_page:
+            self._session_max_page = self.current_page
 
         self._clear_all_selections()
         self._cancel_active_prefetch_workers()
@@ -2143,7 +2171,7 @@ class ReaderView(QWidget):
             self.toc_tree.blockSignals(True)
             self.toc_tree.setCurrentItem(best_item)
             self.toc_tree.blockSignals(False)
-    
+
     def _open_appearance_popover(self):
         self.popover.sync_state()
         pos = self.btn_appearance.mapToGlobal(
@@ -2276,10 +2304,13 @@ class ReaderView(QWidget):
             self.request_render()
 
     def close_book(self):
+        self._flush_reading_session()
         self.stop_tts()
         self.close_book_search_if_open()
         self._cancel_active_search_worker()
         self._cancel_active_prefetch_workers()
         self._clear_all_selections()
         self.pdf_service.close_document()
+        self.current_path = ""
+        self._session_start_ts = 0.0
         self.back_to_library.emit()
