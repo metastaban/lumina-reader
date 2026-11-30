@@ -334,11 +334,49 @@ TRANSLATIONS = {
         "archive.dialog.today_btn": "Today",
         "archive.dialog.err_title_required": "Please enter the book title.",
 
-        # --- İSTATİSTİKLER EKRANI ---
+        # --- İSTATİSTİKLER VE GRAFİKLER EKRANI ---
         "stats.back": "Back to Library",
         "stats.title": "Reading Statistics",
-        "stats.subtitle": "Personal reading habits, annual goals, and archive breakdown",
-        "stats.coming_soon": "Detailed charts and analytics will be activated in Step 2.",
+        "stats.subtitle": "Personal reading habits, annual goals, and archive analytics",
+        "stats.edit_goal": "Set Annual Goal",
+        "stats.year_label": "Year: {year}",
+        "stats.kpi.books_title": "COMPLETED BOOKS",
+        "stats.kpi.books_sub": "{total} total in archive  •  {reading} reading",
+        "stats.kpi.pages_title": "TOTAL PAGES READ",
+        "stats.kpi.pages_sub": "Out of {total_pages} cataloged pages ({percent}%)",
+        "stats.kpi.streak_title": "ACTIVE STREAK",
+        "stats.kpi.streak_val": "{days} days",
+        "stats.kpi.streak_sub": "Best streak: {best} days  •  {active_days} active days in {year}",
+        "stats.kpi.time_title": "DIGITAL READING TIME",
+        "stats.kpi.time_hm": "{hours}h {mins}m",
+        "stats.kpi.time_m": "{mins} min",
+        "stats.kpi.time_sub": "{year} logged: {year_pages} pages",
+
+        "stats.goal.section": "ANNUAL READING GOAL ({year})",
+        "stats.goal.center_sub": "of {goal} books",
+        "stats.goal.completed_msg": "Goal achieved! You completed {done} books in {year}.",
+        "stats.goal.remaining_msg": "{rem} more books to reach your {year} target.",
+        "stats.goal.dialog_title": "Annual Reading Goal",
+        "stats.goal.dialog_desc": "How many books do you aim to finish per year?",
+
+        "stats.monthly.section": "MONTHLY ACTIVITY ({year})",
+        "stats.monthly.mode_pages": "Pages Read",
+        "stats.monthly.mode_books": "Books Finished",
+        "stats.monthly.tooltip_pages": "{month} {year}: {val} pages read",
+        "stats.monthly.tooltip_books": "{month} {year}: {val} books finished",
+        "stats.months_short": "Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec",
+
+        "stats.format.section": "FORMAT BREAKDOWN",
+        "stats.format.center": "Books",
+        "stats.format.digital": "Digital (PDF)",
+        "stats.format.physical": "Physical",
+
+        "stats.status.section": "READING STATUS BREAKDOWN",
+        "stats.status.center": "Archive",
+
+        "stats.lists.section": "READING LISTS & GOALS PROGRESS",
+        "stats.lists.empty": "Assign books to reading lists in Book Archive to track list progress here.",
+        "stats.lists.item_meta": "{done} / {total} completed  ({pages} p. read)",
     },
     "tr": {
         "app.subtitle": "Kişisel Kütüphane",
@@ -666,11 +704,49 @@ TRANSLATIONS = {
         "archive.dialog.today_btn": "Bugün",
         "archive.dialog.err_title_required": "Lütfen kitap adını girin.",
 
-        # --- İSTATİSTİKLER EKRANI ---
+        # --- İSTATİSTİKLER VE GRAFİKLER EKRANI ---
         "stats.back": "Kütüphaneye Dön",
         "stats.title": "Okuma İstatistikleri",
-        "stats.subtitle": "Kişisel okuma alışkanlıklarınız, yıllık hedefleriniz ve arşiv dağılımınız",
-        "stats.coming_soon": "Detaylı grafikler ve analizler 2. Adımda aktif edilecektir.",
+        "stats.subtitle": "Kişisel okuma alışkanlıklarınız, yıllık hedefleriniz ve arşiv analizleriniz",
+        "stats.edit_goal": "Yıllık Hedef Belirle",
+        "stats.year_label": "Yıl: {year}",
+        "stats.kpi.books_title": "TAMAMLANAN KİTAP",
+        "stats.kpi.books_sub": "Arşivde toplam {total} kitap  •  {reading} okunuyor",
+        "stats.kpi.pages_title": "OKUNAN TOPLAM SAYFA",
+        "stats.kpi.pages_sub": "Kayıtlı {total_pages} sayfanın %{percent}'i",
+        "stats.kpi.streak_title": "GÜNLÜK OKUMA SERİSİ",
+        "stats.kpi.streak_val": "{days} gün",
+        "stats.kpi.streak_sub": "En uzun seri: {best} gün  •  {year} aktif: {active_days} gün",
+        "stats.kpi.time_title": "DİJİTAL OKUMA SÜRESİ",
+        "stats.kpi.time_hm": "{hours} sa {mins} dk",
+        "stats.kpi.time_m": "{mins} dk",
+        "stats.kpi.time_sub": "{year} kaydı: {year_pages} sayfa",
+
+        "stats.goal.section": "YILLIK OKUMA HEDEFİ ({year})",
+        "stats.goal.center_sub": "/ {goal} kitap",
+        "stats.goal.completed_msg": "Tebrikler! {year} yılında {done} kitap tamamlayarak hedefinize ulaştınız.",
+        "stats.goal.remaining_msg": "{year} hedefinize ulaşmak için {rem} kitap kaldı.",
+        "stats.goal.dialog_title": "Yıllık Okuma Hedefi",
+        "stats.goal.dialog_desc": "Yılda kaç kitap bitirmeyi hedefliyorsunuz?",
+
+        "stats.monthly.section": "AYLIK AKTİVİTE GRAFİĞİ ({year})",
+        "stats.monthly.mode_pages": "Okunan Sayfa",
+        "stats.monthly.mode_books": "Bitirilen Kitap",
+        "stats.monthly.tooltip_pages": "{month} {year}: {val} sayfa okundu",
+        "stats.monthly.tooltip_books": "{month} {year}: {val} kitap bitirildi",
+        "stats.months_short": "Oca,Şub,Mar,Nis,May,Haz,Tem,Ağu,Eyl,Eki,Kas,Ara",
+
+        "stats.format.section": "FORMAT DAĞILIMI",
+        "stats.format.center": "Kitap",
+        "stats.format.digital": "Dijital (PDF)",
+        "stats.format.physical": "Fiziksel",
+
+        "stats.status.section": "OKUMA DURUMU DAĞILIMI",
+        "stats.status.center": "Arşiv",
+
+        "stats.lists.section": "OKUMA LİSTELERİ VE HEDEF İLERLEMESİ",
+        "stats.lists.empty": "Liste bazlı ilerlemeyi görmek için Kitap Arşivi'nden kitaplarınıza okuma listesi atayabilirsiniz.",
+        "stats.lists.item_meta": "{done} / {total} tamamlandı  ({pages} s. okundu)",
     }
 }
 
