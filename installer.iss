@@ -1,14 +1,14 @@
 [Setup]
 AppId={{8F4B2C1A-9D3E-4A7B-B6C5-1E2F3A4B5C6D}
 AppName=Lumina Reader
-AppVersion=1.7.1
+AppVersion=1.7.2
 AppPublisher=Lumina
 DefaultDirName={autopf}\Lumina Reader
 DefaultGroupName=Lumina Reader
 UninstallDisplayIcon={app}\LuminaReader.exe
 SetupIconFile=assets\icons\app_icon.ico
 OutputDir=release
-OutputBaseFilename=LuminaReader_Setup_v1.7.1
+OutputBaseFilename=LuminaReader_Setup_v1.7.2
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern

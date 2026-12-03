@@ -4,13 +4,19 @@ import subprocess
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame,
     QLineEdit, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
-    QDialog, QSpinBox, QMessageBox, QMenu, QProgressBar, QCalendarWidget
+    QDialog, QSpinBox, QMessageBox, QMenu, QProgressBar, QCalendarWidget, QFileDialog
 )
 from PySide6.QtGui import QCursor, QAction, QColor, QDesktopServices
 from PySide6.QtCore import Qt, Signal, QDate, QPoint, QUrl
 from config.i18n import t
+from config.archive_io import (
+    export_archive_rows,
+    read_raw_spreadsheet,
+    commit_import_rows,
+)
 from ui.components import load_svg_icon, ModernComboBox, SegmentedControl, RemoveBookDialog
 from ui.book_card import BookCard
+from ui.import_preview_dialog import ImportPreviewDialog
 
 
 class _NumericSortItem(QTableWidgetItem):
@@ -552,11 +558,26 @@ class ArchiveView(QWidget):
         tb.addWidget(nav_cluster)
         tb.addStretch()
 
+        self.btn_import = QPushButton(f" {t('archive.btn.import')}")
+        self.btn_import.setIcon(load_svg_icon("folder-plus", "#60A5FA", 14))
+        self.btn_import.setObjectName("GhostBtn")
+        self.btn_import.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_import.clicked.connect(self._on_import_clicked)
+
+        self.btn_export = QPushButton(f" {t('archive.btn.export')}")
+        self.btn_export.setIcon(load_svg_icon("external-link", "#E4E6EB", 14))
+        self.btn_export.setObjectName("GhostBtn")
+        self.btn_export.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_export.clicked.connect(self._on_export_clicked)
+
         self.btn_add_physical = QPushButton(f" {t('archive.add_physical')}")
         self.btn_add_physical.setIcon(load_svg_icon("plus", "#FFFFFF", 15))
         self.btn_add_physical.setObjectName("PrimaryBtn")
         self.btn_add_physical.setCursor(QCursor(Qt.PointingHandCursor))
         self.btn_add_physical.clicked.connect(self._on_add_physical_clicked)
+
+        tb.addWidget(self.btn_import)
+        tb.addWidget(self.btn_export)
         tb.addWidget(self.btn_add_physical)
 
         # Ana İçerik Alanı
@@ -1066,6 +1087,97 @@ class ArchiveView(QWidget):
             self.refresh_data()
             self.archive_modified.emit()
 
+    def _on_export_clicked(self):
+        rows_to_export = self._filtered_rows if self._filtered_rows else self._all_rows
+        if not rows_to_export:
+            QMessageBox.information(self, t("archive.title"), t("archive.empty"))
+            return
+
+        default_path = os.path.join(
+            os.path.expanduser("~"),
+            "Documents",
+            t("archive.export.default_name"),
+        )
+        out_path, selected_filter = QFileDialog.getSaveFileName(
+            self,
+            t("archive.export.dialog_title"),
+            default_path,
+            t("archive.export.filter"),
+        )
+        if not out_path:
+            return
+
+        ext = os.path.splitext(out_path)[1].lower()
+        if ext not in (".xlsx", ".csv"):
+            out_path += ".csv" if ".csv" in (selected_filter or "").lower() else ".xlsx"
+
+        try:
+            export_archive_rows(out_path, rows_to_export)
+            QMessageBox.information(
+                self,
+                t("archive.export.success_title"),
+                t("archive.export.success_body", count=len(rows_to_export), path=out_path),
+            )
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                t("archive.export.error_title"),
+                t("archive.export.error_body", error=str(exc)),
+            )
+
+    def _on_import_clicked(self):
+        in_path, _ = QFileDialog.getOpenFileName(
+            self,
+            t("archive.import.file_dialog_title"),
+            os.path.expanduser("~"),
+            t("archive.import.file_filter"),
+        )
+        if not in_path:
+            return
+
+        try:
+            raw_headers, raw_rows = read_raw_spreadsheet(in_path)
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                t("archive.import.read_error_title"),
+                t("archive.import.read_error_body", error=str(exc)),
+            )
+            return
+
+        if not raw_headers or not raw_rows:
+            QMessageBox.information(
+                self,
+                t("import.preview.window_title"),
+                t("archive.import.empty_file"),
+            )
+            return
+
+        dlg = ImportPreviewDialog(
+            self.settings,
+            file_path=in_path,
+            raw_headers=raw_headers,
+            raw_rows=raw_rows,
+            parent=self,
+        )
+        if not dlg.exec():
+            return
+
+        result = commit_import_rows(self.settings, dlg.get_approved_rows())
+        self.refresh_data()
+        self.archive_modified.emit()
+
+        QMessageBox.information(
+            self,
+            t("import.preview.done_title"),
+            t(
+                "import.preview.done_body",
+                added=result["added"],
+                updated=result["updated"],
+                skipped=result["skipped"],
+            ),
+        )
+
     def _edit_row_book(self, row_data: dict):
         if not row_data:
             return
@@ -1279,6 +1391,8 @@ class ArchiveView(QWidget):
         self.btn_nav_library.setText(f" {t('nav.library')}")
         self.btn_nav_archive.setText(f" {t('sidebar.book_archive')}")
         self.btn_nav_stats.setText(f" {t('sidebar.statistics')}")
+        self.btn_import.setText(f" {t('archive.btn.import')}")
+        self.btn_export.setText(f" {t('archive.btn.export')}")
         self.btn_add_physical.setText(f" {t('archive.add_physical')}")
         self.lbl_title.setText(t("archive.title"))
         self.lbl_subtitle.setText(t("archive.subtitle"))
