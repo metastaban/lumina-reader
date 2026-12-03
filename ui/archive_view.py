@@ -1,13 +1,15 @@
 import os
+import sys
+import subprocess
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame,
     QLineEdit, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
-    QDialog, QSpinBox, QMessageBox, QMenu, QProgressBar
+    QDialog, QSpinBox, QMessageBox, QMenu, QProgressBar, QCalendarWidget
 )
-from PySide6.QtGui import QCursor, QAction, QColor
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QCursor, QAction, QColor, QDesktopServices
+from PySide6.QtCore import Qt, Signal, QDate, QPoint, QUrl
 from config.i18n import t
-from ui.components import load_svg_icon, ModernComboBox, SegmentedControl
+from ui.components import load_svg_icon, ModernComboBox, SegmentedControl, RemoveBookDialog
 from ui.book_card import BookCard
 
 
@@ -27,6 +29,76 @@ class _NumericSortItem(QTableWidgetItem):
         return super().__lt__(other)
 
 
+class _DateCalendarPopup(QFrame):
+    """Gelecek tarihleri kilitleyen, Obsidian Glass temalı açılır takvim bileşeni."""
+    date_picked = Signal(QDate)
+
+    def __init__(self, parent=None):
+        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint)
+        self.setStyleSheet("""
+            QFrame {
+                background-color: #141722;
+                border: 1px solid rgba(255, 255, 255, 0.14);
+                border-radius: 10px;
+            }
+        """)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(8, 8, 8, 8)
+
+        self.cal = QCalendarWidget()
+        self.cal.setGridVisible(False)
+        self.cal.setVerticalHeaderFormat(QCalendarWidget.NoVerticalHeader)
+        self.cal.setMinimumDate(QDate(1900, 1, 1))
+        self.cal.setMaximumDate(QDate.currentDate())
+        self.cal.setStyleSheet("""
+            QCalendarWidget QWidget {
+                background-color: #141722;
+                color: #E4E6EB;
+            }
+            QCalendarWidget QWidget#qt_calendar_navigationbar {
+                background-color: #0E1017;
+                border-radius: 6px;
+                padding: 4px;
+            }
+            QCalendarWidget QToolButton {
+                color: #F8FAFC;
+                font-weight: 600;
+                font-size: 12px;
+                background: transparent;
+                border-radius: 5px;
+                padding: 4px 8px;
+            }
+            QCalendarWidget QToolButton:hover {
+                background-color: rgba(59, 130, 246, 0.22);
+            }
+            QCalendarWidget QAbstractItemView:enabled {
+                background-color: #141722;
+                color: #E4E6EB;
+                selection-background-color: #2563EB;
+                selection-color: #FFFFFF;
+                outline: 0;
+            }
+            QCalendarWidget QAbstractItemView:disabled {
+                color: #3F3F46;
+            }
+        """)
+        self.cal.clicked.connect(self._on_date_clicked)
+        lay.addWidget(self.cal)
+
+    def set_initial_date(self, qdate: QDate):
+        today = QDate.currentDate()
+        self.cal.setMaximumDate(today)
+        if qdate.isValid() and qdate <= today:
+            self.cal.setSelectedDate(qdate)
+        else:
+            self.cal.setSelectedDate(today)
+
+    def _on_date_clicked(self, qdate: QDate):
+        if qdate.isValid() and qdate <= QDate.currentDate():
+            self.date_picked.emit(qdate)
+            self.hide()
+
+
 class ArchiveBookDialog(QDialog):
     """Fiziksel kitap ekleme/düzenleme ve dijital kitap arşiv bilgisi düzenleme penceresi."""
 
@@ -35,6 +107,7 @@ class ArchiveBookDialog(QDialog):
         self.settings = settings
         self.mode = mode  # "add_physical" | "edit_physical" | "edit_digital"
         self.book_data = book_data or {}
+        self._validated_payload = {}
 
         if mode == "add_physical":
             win_title = t("archive.dialog.add_title")
@@ -46,6 +119,9 @@ class ArchiveBookDialog(QDialog):
         self.setWindowTitle(win_title)
         self.setFixedWidth(500)
         self.setObjectName("StyledDialog")
+
+        self._cal_popup = _DateCalendarPopup(self)
+        self._cal_popup.date_picked.connect(self._on_calendar_date_picked)
 
         self._build_ui(win_title)
         self._populate_initial()
@@ -201,7 +277,7 @@ class ArchiveBookDialog(QDialog):
         row_rlist.addWidget(self.cmb_presets)
         layout.addLayout(row_rlist)
 
-        # 6. Bitirme Tarihi
+        # 6. Bitirme Tarihi (Elle giriş + Takvim seçici + Bugün)
         lbl_fdate = QLabel(t("archive.dialog.field.finished_date"))
         lbl_fdate.setStyleSheet(label_css)
         layout.addWidget(lbl_fdate)
@@ -210,18 +286,30 @@ class ArchiveBookDialog(QDialog):
         row_date.setSpacing(8)
         self.inp_finished_date = QLineEdit()
         self.inp_finished_date.setObjectName("SearchInput")
+        self.inp_finished_date.setMaxLength(10)
         self.inp_finished_date.setPlaceholderText(t("archive.dialog.field.finished_date_ph"))
+        self.inp_finished_date.textChanged.connect(lambda _: self.lbl_err.hide())
+
+        self.btn_calendar = QPushButton()
+        self.btn_calendar.setIcon(load_svg_icon("clock", "#60A5FA", 15))
+        self.btn_calendar.setObjectName("GhostBtn")
+        self.btn_calendar.setFixedSize(36, 34)
+        self.btn_calendar.setToolTip(t("archive.dialog.calendar_tip"))
+        self.btn_calendar.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_calendar.clicked.connect(self._open_calendar_popup)
 
         btn_today = QPushButton(t("archive.dialog.today_btn"))
         btn_today.setObjectName("GhostBtn")
         btn_today.setCursor(QCursor(Qt.PointingHandCursor))
-        btn_today.clicked.connect(lambda: self.inp_finished_date.setText(self.settings.today_display_str()))
+        btn_today.clicked.connect(self._set_today_date)
 
         row_date.addWidget(self.inp_finished_date, 1)
+        row_date.addWidget(self.btn_calendar)
         row_date.addWidget(btn_today)
         layout.addLayout(row_date)
 
         self.lbl_err = QLabel("")
+        self.lbl_err.setWordWrap(True)
         self.lbl_err.setStyleSheet("color: #F87171; font-size: 12px; font-weight: 500;")
         self.lbl_err.hide()
         layout.addWidget(self.lbl_err)
@@ -245,6 +333,31 @@ class ArchiveBookDialog(QDialog):
         btn_row.addWidget(btn_save)
         layout.addSpacing(4)
         layout.addLayout(btn_row)
+
+    def _set_today_date(self):
+        self.inp_finished_date.setText(self.settings.today_display_str())
+        self.lbl_err.hide()
+
+    def _open_calendar_popup(self):
+        parsed = self.settings.parse_display_date(self.inp_finished_date.text())
+        if parsed is not None:
+            q_init = QDate(parsed.year, parsed.month, parsed.day)
+        else:
+            q_init = QDate.currentDate()
+        self._cal_popup.set_initial_date(q_init)
+        self._cal_popup.adjustSize()
+
+        global_pos = self.btn_calendar.mapToGlobal(QPoint(0, self.btn_calendar.height() + 4))
+        self._cal_popup.move(
+            max(12, global_pos.x() - self._cal_popup.width() + self.btn_calendar.width()),
+            global_pos.y()
+        )
+        self._cal_popup.show()
+        self._cal_popup.raise_()
+
+    def _on_calendar_date_picked(self, qdate: QDate):
+        self.inp_finished_date.setText(qdate.toString("dd.MM.yyyy"))
+        self.lbl_err.hide()
 
     def _populate_initial(self):
         rlists = self.settings.get_reading_lists()
@@ -330,15 +443,45 @@ class ArchiveBookDialog(QDialog):
                 return k
         return "unread"
 
+    def _show_error(self, msg: str, focus_widget=None):
+        self.lbl_err.setText(msg)
+        self.lbl_err.show()
+        self.adjustSize()
+        if focus_widget is not None:
+            focus_widget.setFocus()
+
     def _validate_and_accept(self):
         if not self.inp_title.text().strip():
-            self.lbl_err.setText(t("archive.dialog.err_title_required"))
-            self.lbl_err.show()
-            self.inp_title.setFocus()
+            self._show_error(t("archive.dialog.err_title_required"), self.inp_title)
             return
+
+        is_ok, err_code, norm_date = self.settings.validate_finished_date(
+            self.inp_finished_date.text()
+        )
+        if not is_ok:
+            err_key = (
+                "archive.dialog.err_date_future"
+                if err_code == "future"
+                else "archive.dialog.err_date_invalid"
+            )
+            self._show_error(t(err_key), self.inp_finished_date)
+            return
+
+        self._validated_payload = {
+            "title": self.inp_title.text().strip(),
+            "author": self.inp_author.text().strip(),
+            "publisher": self.inp_publisher.text().strip(),
+            "status": self._current_status_value(),
+            "current_page": int(self.spn_current.value()),
+            "total_pages": int(self.spn_total.value()),
+            "reading_list": self.inp_reading_list.text().strip(),
+            "finished_date": norm_date,
+        }
         self.accept()
 
     def get_payload(self) -> dict:
+        if self._validated_payload:
+            return dict(self._validated_payload)
         return {
             "title": self.inp_title.text().strip(),
             "author": self.inp_author.text().strip(),
@@ -354,6 +497,7 @@ class ArchiveBookDialog(QDialog):
 class ArchiveView(QWidget):
     """Dijital PDF kitapları ve manuel fiziksel kitapları birleşik tabloda listeleyen ekran."""
     back_to_library = Signal()
+    open_stats_requested = Signal()
     open_book_requested = Signal(str)
     archive_modified = Signal()
 
@@ -369,20 +513,43 @@ class ArchiveView(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        # Üst Bar
+        # Üst Navigasyon Barı (Kütüphane / Kitap Arşivi / İstatistikler)
         top_bar = QFrame()
         top_bar.setObjectName("ReaderTopBar")
         top_bar.setFixedHeight(56)
         tb = QHBoxLayout(top_bar)
         tb.setContentsMargins(24, 0, 24, 0)
+        tb.setSpacing(10)
 
-        self.btn_back = QPushButton(f" {t('archive.back')}")
-        self.btn_back.setIcon(load_svg_icon("chevron-left", "#E4E6EB", 16))
-        self.btn_back.setObjectName("GhostBtn")
-        self.btn_back.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_back.clicked.connect(self.back_to_library.emit)
+        nav_cluster = QFrame()
+        nav_cluster.setObjectName("TopBarToolCluster")
+        nc_lay = QHBoxLayout(nav_cluster)
+        nc_lay.setContentsMargins(4, 4, 4, 4)
+        nc_lay.setSpacing(4)
 
-        tb.addWidget(self.btn_back)
+        self.btn_nav_library = QPushButton(f" {t('nav.library')}")
+        self.btn_nav_library.setIcon(load_svg_icon("library", "#94A3B8", 14))
+        self.btn_nav_library.setObjectName("ClusterBtn")
+        self.btn_nav_library.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_nav_library.clicked.connect(self.back_to_library.emit)
+
+        self.btn_nav_archive = QPushButton(f" {t('sidebar.book_archive')}")
+        self.btn_nav_archive.setIcon(load_svg_icon("archive", "#60A5FA", 14))
+        self.btn_nav_archive.setObjectName("ClusterBtn")
+        self.btn_nav_archive.setCheckable(True)
+        self.btn_nav_archive.setChecked(True)
+
+        self.btn_nav_stats = QPushButton(f" {t('sidebar.statistics')}")
+        self.btn_nav_stats.setIcon(load_svg_icon("bar-chart", "#94A3B8", 14))
+        self.btn_nav_stats.setObjectName("ClusterBtn")
+        self.btn_nav_stats.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_nav_stats.clicked.connect(self.open_stats_requested.emit)
+
+        nc_lay.addWidget(self.btn_nav_library)
+        nc_lay.addWidget(self.btn_nav_archive)
+        nc_lay.addWidget(self.btn_nav_stats)
+
+        tb.addWidget(nav_cluster)
         tb.addStretch()
 
         self.btn_add_physical = QPushButton(f" {t('archive.add_physical')}")
@@ -876,7 +1043,7 @@ class ArchiveView(QWidget):
         self.table.setSortingEnabled(True)
 
     # =========================================================================
-    # KULLANICI ETKİLEŞİMLERİ (EKLE, DÜZENLE, SAĞ TIK)
+    # KULLANICI ETKİLEŞİMLERİ (EKLE, DÜZENLE, ORTAK SAĞ TIK MENÜSÜ)
     # =========================================================================
     def _row_data_at(self, row_idx: int):
         item = self.table.item(row_idx, 0)
@@ -943,6 +1110,25 @@ class ArchiveView(QWidget):
         if row_data:
             self._edit_row_book(row_data)
 
+    def _reveal_file_in_folder(self, file_path: str):
+        if not os.path.exists(file_path):
+            QMessageBox.warning(
+                self,
+                t("library.missing.title"),
+                t("library.missing.body", name=os.path.basename(file_path))
+            )
+            self.settings.remove_book(file_path)
+            self.refresh_data()
+            self.archive_modified.emit()
+            return
+
+        if sys.platform == "win32":
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(file_path)])
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", file_path])
+        else:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(file_path)))
+
     def _on_table_context_menu(self, pos):
         idx = self.table.indexAt(pos)
         if not idx.isValid():
@@ -953,12 +1139,14 @@ class ArchiveView(QWidget):
 
         menu = QMenu(self)
         is_digital = (row_data["book_type"] == "digital")
+        fp = row_data["file_path"]
 
         act_open = None
+        act_fav = None
         if is_digital:
             act_open = menu.addAction(
                 load_svg_icon("book-open", "#60A5FA", 14),
-                t("archive.ctx.open_reader")
+                t("card.ctx.open")
             )
 
         act_edit = menu.addAction(
@@ -966,26 +1154,48 @@ class ArchiveView(QWidget):
             t("archive.ctx.edit")
         )
 
+        if is_digital:
+            is_fav = self.settings.is_favorite(fp)
+            fav_text = t("card.fav_remove") if is_fav else t("card.fav_add")
+            fav_icon = "star" if is_fav else "star-filled"
+            act_fav = menu.addAction(
+                load_svg_icon(fav_icon, "#FBBF24", 14),
+                fav_text
+            )
+
+        menu.addSeparator()
+
         act_complete = menu.addAction(
             load_svg_icon("check-circle", "#34D399", 14),
-            t("archive.ctx.mark_completed")
+            t("card.ctx.mark_finished")
         )
         act_complete.setEnabled(row_data["status"] != "completed")
 
-        act_delete = None
-        if not is_digital:
-            menu.addSeparator()
-            act_delete = menu.addAction(
-                load_svg_icon("trash", "#F87171", 14),
-                t("archive.ctx.delete_physical")
+        act_reset = menu.addAction(
+            load_svg_icon("rotate-ccw", "#94A3B8", 14),
+            t("card.ctx.reset_progress")
+        )
+        act_reset.setEnabled(row_data["current_page"] > 0)
+
+        menu.addSeparator()
+
+        act_reveal = None
+        if is_digital:
+            act_reveal = menu.addAction(
+                load_svg_icon("external-link", "#E4E6EB", 14),
+                t("card.ctx.reveal")
             )
+
+        act_delete = menu.addAction(
+            load_svg_icon("trash", "#F87171", 14),
+            t("card.ctx.remove") if is_digital else t("archive.ctx.delete_physical")
+        )
 
         chosen = menu.exec(self.table.viewport().mapToGlobal(pos))
         if not chosen:
             return
 
         if chosen == act_open and is_digital:
-            fp = row_data["file_path"]
             if os.path.exists(fp):
                 self.open_book_requested.emit(fp)
             else:
@@ -996,9 +1206,12 @@ class ArchiveView(QWidget):
                 )
         elif chosen == act_edit:
             self._edit_row_book(row_data)
+        elif chosen == act_fav and is_digital:
+            self.settings.toggle_favorite(fp)
+            self.archive_modified.emit()
         elif chosen == act_complete:
             if is_digital:
-                self.settings.mark_book_completed(row_data["file_path"], row_data["total_pages"])
+                self.settings.mark_book_completed(fp, row_data["total_pages"])
             else:
                 self.settings.update_physical_book(
                     book_id=row_data["id"],
@@ -1013,21 +1226,59 @@ class ArchiveView(QWidget):
                 )
             self.refresh_data()
             self.archive_modified.emit()
-        elif chosen == act_delete and not is_digital:
-            ans = QMessageBox.question(
-                self,
-                t("archive.confirm_delete.title"),
-                t("archive.confirm_delete.body", title=row_data["title"]),
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
-            )
-            if ans == QMessageBox.Yes:
+        elif chosen == act_reset:
+            if is_digital:
+                self.settings.reset_book_progress(fp)
+            else:
+                self.settings.update_physical_book(
+                    book_id=row_data["id"],
+                    title=row_data["title"],
+                    author=row_data["author"],
+                    publisher=row_data["publisher"],
+                    status="unread",
+                    current_page=0,
+                    total_pages=row_data["total_pages"],
+                    reading_list=row_data["reading_list"],
+                    finished_date="",
+                )
+            self.refresh_data()
+            self.archive_modified.emit()
+        elif chosen == act_reveal and is_digital:
+            self._reveal_file_in_folder(fp)
+        elif chosen == act_delete:
+            if is_digital:
+                dlg = RemoveBookDialog(row_data["title"], self)
+                if not dlg.exec():
+                    return
+                delete_disk = dlg.delete_from_disk
+                self.settings.remove_book(fp)
+                if delete_disk and os.path.exists(fp):
+                    try:
+                        os.remove(fp)
+                    except OSError as exc:
+                        QMessageBox.warning(
+                            self,
+                            t("dialog.remove_book.delete_error_title"),
+                            t("dialog.remove_book.delete_error_body", error=str(exc))
+                        )
+            else:
+                ans = QMessageBox.question(
+                    self,
+                    t("archive.confirm_delete.title"),
+                    t("archive.confirm_delete.body", title=row_data["title"]),
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                if ans != QMessageBox.Yes:
+                    return
                 self.settings.remove_physical_book(row_data["id"])
-                self.refresh_data()
-                self.archive_modified.emit()
+            self.refresh_data()
+            self.archive_modified.emit()
 
     def retranslate_ui(self):
-        self.btn_back.setText(f" {t('archive.back')}")
+        self.btn_nav_library.setText(f" {t('nav.library')}")
+        self.btn_nav_archive.setText(f" {t('sidebar.book_archive')}")
+        self.btn_nav_stats.setText(f" {t('sidebar.statistics')}")
         self.btn_add_physical.setText(f" {t('archive.add_physical')}")
         self.lbl_title.setText(t("archive.title"))
         self.lbl_subtitle.setText(t("archive.subtitle"))

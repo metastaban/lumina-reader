@@ -464,6 +464,7 @@ class DonutChartWidget(QWidget):
 class StatsView(QWidget):
     """Kişisel okuma alışkanlıklarını, yıllık hedefleri ve arşiv grafiklerini gösteren ekran."""
     back_to_library = Signal()
+    open_archive_requested = Signal()
 
     def __init__(self, settings, parent=None):
         super().__init__(parent)
@@ -479,7 +480,7 @@ class StatsView(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        # Üst Bar
+        # Üst Navigasyon Barı (Kütüphane / Kitap Arşivi / İstatistikler)
         top_bar = QFrame()
         top_bar.setObjectName("ReaderTopBar")
         top_bar.setFixedHeight(56)
@@ -487,11 +488,33 @@ class StatsView(QWidget):
         tb.setContentsMargins(24, 0, 24, 0)
         tb.setSpacing(10)
 
-        self.btn_back = QPushButton(f" {t('stats.back')}")
-        self.btn_back.setIcon(load_svg_icon("chevron-left", "#E4E6EB", 16))
-        self.btn_back.setObjectName("GhostBtn")
-        self.btn_back.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_back.clicked.connect(self.back_to_library.emit)
+        nav_cluster = QFrame()
+        nav_cluster.setObjectName("TopBarToolCluster")
+        nc_lay = QHBoxLayout(nav_cluster)
+        nc_lay.setContentsMargins(4, 4, 4, 4)
+        nc_lay.setSpacing(4)
+
+        self.btn_nav_library = QPushButton(f" {t('nav.library')}")
+        self.btn_nav_library.setIcon(load_svg_icon("library", "#94A3B8", 14))
+        self.btn_nav_library.setObjectName("ClusterBtn")
+        self.btn_nav_library.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_nav_library.clicked.connect(self.back_to_library.emit)
+
+        self.btn_nav_archive = QPushButton(f" {t('sidebar.book_archive')}")
+        self.btn_nav_archive.setIcon(load_svg_icon("archive", "#94A3B8", 14))
+        self.btn_nav_archive.setObjectName("ClusterBtn")
+        self.btn_nav_archive.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_nav_archive.clicked.connect(self.open_archive_requested.emit)
+
+        self.btn_nav_stats = QPushButton(f" {t('sidebar.statistics')}")
+        self.btn_nav_stats.setIcon(load_svg_icon("bar-chart", "#60A5FA", 14))
+        self.btn_nav_stats.setObjectName("ClusterBtn")
+        self.btn_nav_stats.setCheckable(True)
+        self.btn_nav_stats.setChecked(True)
+
+        nc_lay.addWidget(self.btn_nav_library)
+        nc_lay.addWidget(self.btn_nav_archive)
+        nc_lay.addWidget(self.btn_nav_stats)
 
         self.cmb_year = ModernComboBox()
         self.cmb_year.setFixedWidth(135)
@@ -503,7 +526,7 @@ class StatsView(QWidget):
         self.btn_goal.setCursor(QCursor(Qt.PointingHandCursor))
         self.btn_goal.clicked.connect(self._open_goal_dialog)
 
-        tb.addWidget(self.btn_back)
+        tb.addWidget(nav_cluster)
         tb.addStretch()
         tb.addWidget(self.cmb_year)
         tb.addWidget(self.btn_goal)
@@ -996,7 +1019,9 @@ class StatsView(QWidget):
             self.refresh_stats()
 
     def retranslate_ui(self):
-        self.btn_back.setText(f" {t('stats.back')}")
+        self.btn_nav_library.setText(f" {t('nav.library')}")
+        self.btn_nav_archive.setText(f" {t('sidebar.book_archive')}")
+        self.btn_nav_stats.setText(f" {t('sidebar.statistics')}")
         self.btn_goal.setText(f" {t('stats.edit_goal')}")
         self.lbl_title.setText(t("stats.title"))
         self.lbl_subtitle.setText(t("stats.subtitle"))

@@ -134,6 +134,7 @@ class CoverArtwork(QWidget):
 
 class BookCard(QFrame):
     clicked = Signal(str)
+    edit_metadata_requested = Signal(str)
     favorite_toggled = Signal(str)
     mark_completed_requested = Signal(str)
     reset_progress_requested = Signal(str)
@@ -441,6 +442,10 @@ class BookCard(QFrame):
             load_svg_icon("book-open", "#60A5FA", 14),
             t("card.ctx.open")
         )
+        act_edit = menu.addAction(
+            load_svg_icon("edit", "#E4E6EB", 14),
+            t("archive.ctx.edit")
+        )
         fav_text = t("card.fav_remove") if self.is_favorite else t("card.fav_add")
         fav_icon = "star" if self.is_favorite else "star-filled"
         act_fav = menu.addAction(
@@ -479,6 +484,8 @@ class BookCard(QFrame):
 
         if chosen == act_open:
             self.clicked.emit(self.file_path)
+        elif chosen == act_edit:
+            self.edit_metadata_requested.emit(self.file_path)
         elif chosen == act_fav:
             self.favorite_toggled.emit(self.file_path)
         elif chosen == act_complete:

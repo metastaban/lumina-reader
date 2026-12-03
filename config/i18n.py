@@ -332,7 +332,11 @@ TRANSLATIONS = {
         "archive.dialog.field.finished_date": "Finished Date",
         "archive.dialog.field.finished_date_ph": "DD.MM.YYYY (auto-filled when completed)",
         "archive.dialog.today_btn": "Today",
+        "archive.dialog.calendar_tip": "Pick date from calendar",
         "archive.dialog.err_title_required": "Please enter the book title.",
+        "archive.dialog.err_date_invalid": "Invalid date format. Please use DD.MM.YYYY (e.g., 14.03.2026).",
+        "archive.dialog.err_date_future": "Finished date cannot be in the future.",
+        "nav.library": "Library",
 
         # --- İSTATİSTİKLER VE GRAFİKLER EKRANI ---
         "stats.back": "Back to Library",
@@ -702,7 +706,11 @@ TRANSLATIONS = {
         "archive.dialog.field.finished_date": "Bitirme Tarihi",
         "archive.dialog.field.finished_date_ph": "GG.AA.YYYY (Tamamlanınca otomatik dolar)",
         "archive.dialog.today_btn": "Bugün",
+        "archive.dialog.calendar_tip": "Takvimden tarih seç",
         "archive.dialog.err_title_required": "Lütfen kitap adını girin.",
+        "archive.dialog.err_date_invalid": "Geçersiz tarih. Lütfen GG.AA.YYYY biçiminde geçerli bir tarih girin (Örn: 14.03.2026).",
+        "archive.dialog.err_date_future": "Bitirme tarihi bugünden ileri bir tarih olamaz.",
+        "nav.library": "Kütüphane",
 
         # --- İSTATİSTİKLER VE GRAFİKLER EKRANI ---
         "stats.back": "Kütüphaneye Dön",

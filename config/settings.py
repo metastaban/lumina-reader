@@ -3,7 +3,7 @@ import sys
 import json
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, date
 from config.i18n import detect_system_language, Translator, SUPPORTED_LANGUAGES
 
 if getattr(sys, "frozen", False):
@@ -92,6 +92,44 @@ class SettingsManager:
     @staticmethod
     def today_iso_str() -> str:
         return datetime.now().strftime("%Y-%m-%d")
+
+    @staticmethod
+    def parse_display_date(date_str: str):
+        """
+        'GG.AA.YYYY' (veya GG/AA/YYYY, GG-AA-YYYY) biçimindeki tarihi doğrular.
+        Geçerliyse `datetime.date` nesnesi, hatalıysa `None` döndürür.
+        """
+        cleaned = (date_str or "").strip()
+        if not cleaned:
+            return None
+        parts = cleaned.replace("/", ".").replace("-", ".").split(".")
+        if len(parts) != 3 or not all(p.isdigit() for p in parts):
+            return None
+        if len(parts[2]) != 4:
+            return None
+        try:
+            day, month, year = int(parts[0]), int(parts[1]), int(parts[2])
+            if not (1900 <= year <= 2100):
+                return None
+            return date(year, month, day)
+        except ValueError:
+            return None
+
+    @classmethod
+    def validate_finished_date(cls, date_str: str) -> tuple[bool, str, str]:
+        """
+        Bitirme tarihini doğrular (boş bırakılabilir; doluysa geçerli takvim günü olmalı ve bugünden ileri olamaz).
+        Dönüş: (gecerli_mi, hata_kodu, normalize_GG_AA_YYYY)
+        """
+        cleaned = (date_str or "").strip()
+        if not cleaned:
+            return True, "", ""
+        parsed = cls.parse_display_date(cleaned)
+        if parsed is None:
+            return False, "invalid", ""
+        if parsed > date.today():
+            return False, "future", ""
+        return True, "", parsed.strftime("%d.%m.%Y")
 
     def _ensure_archive_defaults(self, detected_lang: str):
         self.data.setdefault("physical_books", [])
@@ -373,7 +411,11 @@ class SettingsManager:
 
         diff = max(0, new_page_1b - old_page_1b)
         if diff > 0:
-            self.log_reading_activity(file_path, "digital", pages_read=diff, seconds=0, autosave=False)
+            parsed_fin = self.parse_display_date(state.get("finished_date", ""))
+            act_iso = parsed_fin.strftime("%Y-%m-%d") if parsed_fin else None
+            self.log_reading_activity(
+                file_path, "digital", pages_read=diff, seconds=0, autosave=False, activity_date_iso=act_iso
+            )
 
         self.save()
 
@@ -463,7 +505,11 @@ class SettingsManager:
         self.get_physical_books().insert(0, item)
 
         if cur > 0:
-            self.log_reading_activity(item["id"], "physical", pages_read=cur, seconds=0, autosave=False)
+            parsed_fin = self.parse_display_date(fin_date)
+            act_iso = parsed_fin.strftime("%Y-%m-%d") if parsed_fin else None
+            self.log_reading_activity(
+                item["id"], "physical", pages_read=cur, seconds=0, autosave=False, activity_date_iso=act_iso
+            )
 
         self.save()
         return item
@@ -518,7 +564,11 @@ class SettingsManager:
 
         diff = max(0, cur - prev_page)
         if diff > 0:
-            self.log_reading_activity(book_id, "physical", pages_read=diff, seconds=0, autosave=False)
+            parsed_fin = self.parse_display_date(fin_date)
+            act_iso = parsed_fin.strftime("%Y-%m-%d") if parsed_fin else None
+            self.log_reading_activity(
+                book_id, "physical", pages_read=diff, seconds=0, autosave=False, activity_date_iso=act_iso
+            )
 
         self.save()
 
@@ -536,18 +586,19 @@ class SettingsManager:
         pages_read: int = 0,
         seconds: int = 0,
         autosave: bool = True,
+        activity_date_iso: str = None,
     ):
         pages = max(0, int(pages_read))
         secs = max(0, int(seconds))
         if pages == 0 and secs < 15:
             return
 
-        today = self.today_iso_str()
+        target_date = activity_date_iso or self.today_iso_str()
         logs = self.data.setdefault("reading_logs", [])
 
         # Aynı gün, aynı kitap için tek satırda birleştirerek JSON şişmesini önler
         for entry in reversed(logs):
-            if entry.get("date") == today and entry.get("book_ref") == book_ref:
+            if entry.get("date") == target_date and entry.get("book_ref") == book_ref:
                 entry["pages"] = int(entry.get("pages", 0)) + pages
                 entry["seconds"] = int(entry.get("seconds", 0)) + secs
                 if autosave:
@@ -555,7 +606,7 @@ class SettingsManager:
                 return
 
         logs.append({
-            "date": today,
+            "date": target_date,
             "book_ref": book_ref,
             "book_type": book_type,  # 'digital' | 'physical'
             "pages": pages,

@@ -12,6 +12,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtCore import Qt, Signal, QThreadPool, QEvent, QTimer, QRectF, QPointF, QUrl
 from ui.book_card import BookCard
+from ui.archive_view import ArchiveBookDialog
 from ui.components import (
     load_svg_icon, BufferingView, load_brand_pixmap,
     AddLibraryDialog, RenameLibraryDialog, ModernComboBox,
@@ -1205,6 +1206,7 @@ class LibraryView(QWidget):
         card.setParent(parent_widget)
         card.hide()
         card.clicked.connect(self._on_book_clicked)
+        card.edit_metadata_requested.connect(self._on_card_edit_metadata)
         card.favorite_toggled.connect(self._on_favorite_toggled)
         card.mark_completed_requested.connect(self._on_mark_book_completed)
         card.reset_progress_requested.connect(self._on_reset_book_progress)
@@ -1520,3 +1522,52 @@ class LibraryView(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._relayout_grids()
+
+    def _on_card_edit_metadata(self, file_path: str):
+        meta = next((b for b in self.all_books if b.get("file_path") == file_path), None)
+        if not meta:
+            return
+        st = self.settings.get_book_state(file_path)
+        res_title, res_author = BookCard._resolve_title_author(meta)
+        total = max(1, int(meta.get("total_pages") or st.get("total_pages") or 1))
+        page_0b = int(st.get("page", 0))
+        override = st.get("status_override", "")
+
+        if override == "completed" or (page_0b >= total - 1 and total > 1):
+            status = "completed"
+            cur_page = total
+        elif override == "unread" or page_0b <= 0:
+            status = "unread"
+            cur_page = 0
+        else:
+            status = "reading"
+            cur_page = min(total, page_0b + 1)
+
+        book_data = {
+            "book_type": "digital",
+            "file_path": file_path,
+            "title": (st.get("title") or res_title or os.path.basename(file_path)).strip(),
+            "author": (st.get("author") or res_author or "").strip(),
+            "publisher": (st.get("publisher") or "").strip(),
+            "status": status,
+            "current_page": cur_page,
+            "total_pages": total,
+            "reading_list": (st.get("reading_list") or "").strip(),
+            "finished_date": (st.get("finished_date") or "").strip(),
+        }
+
+        dlg = ArchiveBookDialog(self.settings, mode="edit_digital", book_data=book_data, parent=self)
+        if dlg.exec():
+            p = dlg.get_payload()
+            self.settings.update_digital_book_archive_meta(
+                file_path=file_path,
+                title=p["title"],
+                author=p["author"],
+                publisher=p["publisher"],
+                status=p["status"],
+                current_page_1based=p["current_page"],
+                total_pages=total,
+                reading_list=p["reading_list"],
+                finished_date=p["finished_date"],
+            )
+            self.reload_all_from_settings()

@@ -520,10 +520,12 @@ class LuminaApp(QMainWindow):
         self.library_view.open_help_requested.connect(self._open_help)
 
         self.archive_view.back_to_library.connect(self._open_library)
+        self.archive_view.open_stats_requested.connect(self._open_stats)
         self.archive_view.open_book_requested.connect(self._open_reader)
         self.archive_view.archive_modified.connect(self.library_view.reload_all_from_settings)
 
         self.stats_view.back_to_library.connect(self._open_library)
+        self.stats_view.open_archive_requested.connect(self._open_archive)
 
         self.reader_view.back_to_library.connect(self._open_library)
         self.reader_view.toggle_fullscreen.connect(self._toggle_fullscreen)
