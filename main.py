@@ -1,10 +1,11 @@
 import os
 import sys
 import ctypes
-from PySide6.QtWidgets import QApplication, QMainWindow, QStackedWidget
+from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox, QStackedWidget
 from PySide6.QtGui import QKeySequence, QShortcut, QIcon, QPixmap
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 
+from config.i18n import t
 from config.settings import SettingsManager, LOGO_PATH, APP_ICON_PATH
 from services.cache_service import CacheService
 from services.pdf_service import PdfService
@@ -486,7 +487,7 @@ class LuminaApp(QMainWindow):
         self.setStyleSheet(GLOBAL_QSS)
         self.tts_service = TtsService()
 
-        self.settings = SettingsManager()
+        self.settings = SettingsManager(report_error=self._report_settings_error)
         self.cache_service = CacheService()
         self.pdf_service = PdfService()
         self.render_service = RenderService()
@@ -608,9 +609,18 @@ class LuminaApp(QMainWindow):
         self.stack.setCurrentWidget(self.settings_view)
 
     def _open_reader(self, file_path):
-        self.reader_view.open_book(file_path)
-        self.stack.setCurrentWidget(self.reader_view)
-        self.reader_view.canvas.setFocus()
+        if self.reader_view.open_book(file_path):
+            self.stack.setCurrentWidget(self.reader_view)
+            self.reader_view.canvas.setFocus()
+
+    def _report_settings_error(self, issue, detail):
+        QTimer.singleShot(0, self, lambda: QMessageBox.warning(
+            self, t("settings.storage.title"), t(f"settings.storage.{issue}", detail=detail)
+        ))
+
+    def closeEvent(self, event):
+        self.reader_view.release_book()
+        super().closeEvent(event)
 
     def _open_library(self):
         self._exit_fullscreen()

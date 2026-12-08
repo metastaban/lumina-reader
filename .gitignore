@@ -13,6 +13,8 @@ release/
 # Local user data and cache
 .cache/
 lumina_settings.json
+lumina_settings.json.bak
+.lumina-settings-*.tmp
 okuyucu_ayarlar.json
 .kapak_onbellek/
 

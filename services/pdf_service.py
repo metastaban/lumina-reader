@@ -4,6 +4,10 @@ import threading
 import fitz  # PyMuPDF
 
 
+class PdfOpenError(Exception):
+    """A PDF could not be opened; the message identifies the failure for the UI."""
+
+
 class PdfService:
     _INVALID_META_VALUES = {
         "untitled", "unknown", "author", "admin", "user", "none", "null",
@@ -17,11 +21,32 @@ class PdfService:
 
     def open_document(self, file_path):
         with self.lock:
+            try:
+                document = fitz.open(file_path)
+            except (OSError, fitz.FileNotFoundError) as exc:
+                raise PdfOpenError("unavailable") from exc
+            except fitz.FileDataError as exc:
+                raise PdfOpenError("invalid") from exc
+
+            try:
+                if document.needs_pass:
+                    raise PdfOpenError("password")
+                total = len(document)
+                if not document.is_pdf or total == 0:
+                    raise PdfOpenError("invalid")
+                document.load_page(0)
+            except PdfOpenError:
+                document.close()
+                raise
+            except RuntimeError as exc:
+                document.close()
+                raise PdfOpenError("invalid") from exc
+
             if self.doc is not None:
                 self.doc.close()
-            self.doc = fitz.open(file_path)
+            self.doc = document
             self.current_path = file_path
-            return len(self.doc)
+            return total
 
     def close_document(self):
         with self.lock:
@@ -42,10 +67,11 @@ class PdfService:
             rect = self.doc.load_page(page_num).rect
             return (rect.width, rect.height)
 
-    def get_page_words(self, page_num) -> list:
+    def get_page_words(self, page_num, *, target_path="") -> list:
         """Sayfadaki kelimeleri ve PDF koordinatlarını [(x0, y0, x1, y1, word, block, line, word_no)] döndürür."""
         with self.lock:
-            if not self.doc or not (0 <= page_num < len(self.doc)):
+            if (not self.doc or (target_path and self.current_path != target_path)
+                    or not (0 <= page_num < len(self.doc))):
                 return []
             page = self.doc.load_page(page_num)
             return page.get_text("words", sort=True)

@@ -131,10 +131,13 @@ class RenderService:
         text_color: int,
         bg_color: int,
         dpr: float = 1.0,
-        preserve_images: bool = True
+        preserve_images: bool = True,
+        *,
+        target_path: str = "",
     ) -> QImage:
         with pdf_service.lock:
-            if not pdf_service.doc or not (0 <= page_num < len(pdf_service.doc)):
+            if (not pdf_service.doc or (target_path and pdf_service.current_path != target_path)
+                    or not (0 <= page_num < len(pdf_service.doc))):
                 return QImage()
 
             page = pdf_service.doc.load_page(page_num)

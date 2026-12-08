@@ -1,6 +1,7 @@
 import os
 import re
 import csv
+from copy import deepcopy
 from datetime import datetime, date
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
@@ -265,7 +266,8 @@ def read_raw_spreadsheet(file_path: str) -> tuple[list[str], list[list[str]]]:
     matrix: list[list[str]] = []
 
     if ext == ".csv":
-        raw_bytes = open(file_path, "rb").read()
+        with open(file_path, "rb") as source:
+            raw_bytes = source.read()
         text = None
         for enc in ("utf-8-sig", "utf-8", "cp1254", "iso-8859-9", "latin-1"):
             try:
@@ -524,13 +526,30 @@ def transform_raw_rows(
 
 def commit_import_rows(settings, preview_rows: list[dict]) -> dict[str, int]:
     """Kullanıcının önizleme tablosunda onayladığı satırları kalıcı olarak arşive işler."""
+    original_data = settings.data
+    settings.data = deepcopy(original_data)
+    committed = False
+    try:
+        result = _apply_import_rows(settings, preview_rows)
+        if result["added"] or result["updated"]:
+            if not settings.save(notify=False):
+                raise OSError("Could not commit archive import")
+            committed = True
+        return result
+    finally:
+        if not committed:
+            settings.data = original_data
+
+
+def _apply_import_rows(settings, preview_rows: list[dict]) -> dict[str, int]:
     added = 0
     updated = 0
     skipped = 0
 
     existing_index = build_existing_book_index(settings)
 
-    for row in preview_rows:
+    for preview_row in preview_rows:
+        row = preview_row.copy()
         validate_preview_row(row, existing_index, settings)
         if not row.get("include") or row.get("action_state") == "error":
             skipped += 1
@@ -548,6 +567,7 @@ def commit_import_rows(settings, preview_rows: list[dict]) -> dict[str, int]:
                 total_pages=row["total_pages"],
                 reading_list=row["reading_list"],
                 finished_date=row["finished_date"],
+                autosave=False,
             )
             updated += 1
         elif state == "update_phy" and row.get("target_ref"):
@@ -561,6 +581,7 @@ def commit_import_rows(settings, preview_rows: list[dict]) -> dict[str, int]:
                 total_pages=row["total_pages"],
                 reading_list=row["reading_list"],
                 finished_date=row["finished_date"],
+                autosave=False,
             )
             updated += 1
         else:
@@ -573,6 +594,7 @@ def commit_import_rows(settings, preview_rows: list[dict]) -> dict[str, int]:
                 total_pages=row["total_pages"],
                 reading_list=row["reading_list"],
                 finished_date=row["finished_date"],
+                autosave=False,
             )
             # Aynı dosyada tekrar eden satırların mükerrer eklenmemesi için indeksi güncelle
             t_key = row["title"].lower()

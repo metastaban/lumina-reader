@@ -84,7 +84,7 @@ class MultiLibraryScanWorker(QRunnable):
 
 
 class PageRenderSignals(QObject):
-    rendered = Signal(int, int, object, object)
+    rendered = Signal(int, object, object, object)
 
 
 class PageRenderWorker(QRunnable):
@@ -93,54 +93,35 @@ class PageRenderWorker(QRunnable):
         request_id,
         pdf_service,
         render_service,
-        page_num,
-        dual_page,
-        zoom,
-        text_color,
-        bg_color,
-        dpr,
-        preserve_images: bool = True,
+        cache_key,
+        render_right,
     ):
         super().__init__()
         self.request_id = request_id
         self.pdf_service = pdf_service
         self.render_service = render_service
-        self.page_num = page_num
-        self.dual_page = dual_page
-        self.zoom = zoom
-        self.text_color = text_color
-        self.bg_color = bg_color
-        self.dpr = dpr
-        self.preserve_images = preserve_images
+        self.cache_key = cache_key
+        self.render_right = render_right
         self.signals = PageRenderSignals()
 
     def run(self):
+        path, page, zoom, fg, bg, dpr, preserve = self.cache_key
         left_img = self.render_service.render_page_image(
-            self.pdf_service,
-            self.page_num,
-            self.zoom,
-            self.text_color,
-            self.bg_color,
-            self.dpr,
-            preserve_images=self.preserve_images,
+            self.pdf_service, page, zoom, fg, bg, dpr,
+            preserve_images=preserve, target_path=path,
         )
         right_img = None
-        if self.dual_page and (self.page_num + 1) < self.pdf_service.page_count:
+        if self.render_right:
             right_img = self.render_service.render_page_image(
-                self.pdf_service,
-                self.page_num + 1,
-                self.zoom,
-                self.text_color,
-                self.bg_color,
-                self.dpr,
-                preserve_images=self.preserve_images,
+                self.pdf_service, page + 1, zoom, fg, bg, dpr,
+                preserve_images=preserve, target_path=path,
             )
-        self.signals.rendered.emit(self.request_id, self.page_num, left_img, right_img)
+        self.signals.rendered.emit(self.request_id, self.cache_key, left_img, right_img)
 
 
 class PagePrefetchSignals(QObject):
     # book_path, page_num, zoom, text_color, bg_color, dpr, preserve_images, qimg, words
-    prefetched = Signal(str, int, float, int, int, float, bool, object, object)
+    prefetched = Signal(int, str, int, float, int, int, float, bool, object, object)
 
 
 class PagePrefetchWorker(QRunnable):
@@ -148,6 +129,7 @@ class PagePrefetchWorker(QRunnable):
 
     def __init__(
         self,
+        request_id: int,
         book_path: str,
         pdf_service,
         render_service,
@@ -161,6 +143,7 @@ class PagePrefetchWorker(QRunnable):
         cancel_check=None,
     ):
         super().__init__()
+        self.request_id = request_id
         self.book_path = book_path
         self.pdf_service = pdf_service
         self.render_service = render_service
@@ -195,17 +178,19 @@ class PagePrefetchWorker(QRunnable):
             self.bg_color,
             self.dpr,
             preserve_images=self.preserve_images,
+            target_path=self.book_path,
         )
         if self._is_aborted() or not qimg or qimg.isNull():
             return
 
         words = None
         if self.need_words:
-            words = self.pdf_service.get_page_words(self.page_num)
+            words = self.pdf_service.get_page_words(self.page_num, target_path=self.book_path)
             if self._is_aborted():
                 return
 
         self.signals.prefetched.emit(
+            self.request_id,
             self.book_path,
             self.page_num,
             self.zoom,

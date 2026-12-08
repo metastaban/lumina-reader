@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QScrollArea, QFrame, QTreeWidget, QTreeWidgetItem, QLineEdit,
     QGraphicsDropShadowEffect, QSizePolicy, QTabWidget, QListWidget,
-    QListWidgetItem, QMenu, QToolTip, QDialog
+    QListWidgetItem, QMenu, QToolTip, QDialog, QMessageBox
 )
 from PySide6.QtGui import (
     QPixmap, QColor, QCursor, QFontMetrics, QIntValidator,
@@ -15,6 +15,8 @@ from PySide6.QtCore import Qt, Signal, QPoint, QPointF, QRectF, QThreadPool, QTi
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 from config.settings import READING_PRESETS, HIGHLIGHT_COLORS
 from config.i18n import t
+from services.pdf_service import PdfOpenError
+from services.reading_session import ReadingSession
 from ui.components import (
     load_svg_icon, AppearancePopover, SelectionToolbar, NoteDialog,
     TtsPlayerBar, SearchOverlayBar, AnnotationCard
@@ -606,13 +608,16 @@ class ReaderView(QWidget):
         self.current_path = ""
         self.full_book_title = ""
         self.current_page = 0
+        self._last_saved_position = None
         self.render_request_id = 0
         self.is_fullscreen = False
         self._active_selection = None
 
-        self._session_start_ts = 0.0
-        self._session_start_page = 0
-        self._session_max_page = 0
+        self._reading_session = None
+        self._reading_timer = QTimer(self)
+        self._reading_timer.setInterval(30_000)
+        self._reading_timer.timeout.connect(self._flush_reading_session)
+        QApplication.instance().applicationStateChanged.connect(self._sync_reading_activity)
 
         self._flat_toc_nodes = []
         self._flat_toc_data = []
@@ -861,8 +866,10 @@ class ReaderView(QWidget):
         self.canvas.setWidget(self.page_stage)
         cw_layout.addWidget(self.canvas)
 
-        for w_track in (self.canvas_wrapper, self.canvas.viewport(), self.page_stage, self.lbl_left_page, self.lbl_right_page):
-            w_track.installEventFilter(self)
+        self._mouse_tracking_widgets = (
+            self.canvas_wrapper, self.canvas.viewport(), self.page_stage,
+            self.lbl_left_page, self.lbl_right_page,
+        )
 
         self.search_overlay = SearchOverlayBar(self.canvas_wrapper)
         self.search_overlay.query_changed.connect(self._on_book_search_query_changed)
@@ -1038,7 +1045,16 @@ class ReaderView(QWidget):
     # =========================================================================
     def eventFilter(self, watched, event):
         etype = event.type()
-        if etype == QEvent.MouseMove:
+        tracks_mouse = watched in self._mouse_tracking_widgets
+        is_input = etype in (QEvent.KeyPress, QEvent.MouseButtonPress, QEvent.Wheel)
+        if self._reading_session and (
+            etype == QEvent.Shortcut
+            or (tracks_mouse and etype == QEvent.MouseMove)
+            or (is_input and isinstance(watched, QWidget)
+                and (watched is self or self.isAncestorOf(watched)))
+        ):
+            self._reading_session.record_input(time.monotonic())
+        if tracks_mouse and etype == QEvent.MouseMove:
             local_pos = self.canvas_wrapper.mapFromGlobal(event.globalPosition().toPoint())
             self._handle_canvas_mouse_move(local_pos)
         elif etype == QEvent.Leave and watched == self.canvas_wrapper:
@@ -1847,22 +1863,47 @@ class ReaderView(QWidget):
             self._sync_favorite_button()
 
     def _flush_reading_session(self):
-        if not self.current_path or self._session_start_ts <= 0:
+        if self._reading_session is None:
             return
-        elapsed = max(0, int(time.time() - self._session_start_ts))
-        pages_advanced = max(0, self._session_max_page - self._session_start_page)
-        if pages_advanced > 0 or elapsed >= 15:
+        pages, seconds = self._reading_session.take_activity(time.monotonic())
+        if pages or seconds:
             self.settings.log_reading_activity(
-                self.current_path,
-                "digital",
-                pages_read=pages_advanced,
-                seconds=elapsed,
-                autosave=True,
+                self.current_path, "digital", pages_read=pages, seconds=seconds,
             )
-        self._session_start_ts = time.time()
-        self._session_start_page = max(self.current_page, self._session_max_page)
+
+    def _sync_reading_activity(self, _state=None, *, hiding=False):
+        session = self._reading_session
+        if session is None:
+            return
+        now = time.monotonic()
+        if not hiding and self.isVisible() and QApplication.applicationState() == Qt.ApplicationActive:
+            session.resume(now)
+            self._reading_timer.start()
+        else:
+            session.pause(now)
+            self._reading_timer.stop()
+            self._flush_reading_session()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        QApplication.instance().installEventFilter(self)
+        self._sync_reading_activity()
+
+    def hideEvent(self, event):
+        QApplication.instance().removeEventFilter(self)
+        self._sync_reading_activity(hiding=True)
+        super().hideEvent(event)
 
     def open_book(self, file_path):
+        try:
+            total = self.pdf_service.open_document(file_path)
+        except PdfOpenError as exc:
+            QMessageBox.warning(
+                self.window(), t("reader.open_error.title"),
+                t(f"reader.open_error.{exc}", filename=os.path.basename(file_path)),
+            )
+            return False
+
         self._flush_reading_session()
         self.stop_tts()
         self.close_book_search_if_open()
@@ -1870,9 +1911,9 @@ class ReaderView(QWidget):
         self._cancel_active_prefetch_workers()
         self.tts_prefetch_cache.clear()
         self.current_path = file_path
+        self._last_saved_position = None
         self._clear_all_selections()
         self.cache_service.clear_pages()
-        total = self.pdf_service.open_document(file_path)
 
         state = self.settings.get_book_state(file_path)
         self.current_page = min(state.get("page", 0), max(0, total - 1))
@@ -1884,9 +1925,8 @@ class ReaderView(QWidget):
             else:
                 self.current_page -= self.current_page % 2
 
-        self._session_start_ts = time.time()
-        self._session_start_page = self.current_page
-        self._session_max_page = self.current_page
+        self._reading_session = ReadingSession()
+        self._sync_reading_activity()
 
         self.full_book_title = state.get("title") or os.path.splitext(os.path.basename(file_path))[0]
         self._refresh_elided_title()
@@ -1900,6 +1940,7 @@ class ReaderView(QWidget):
         self._refresh_annotations_drawer()
         self.request_render()
         self.canvas.setFocus()
+        return True
 
     def _populate_toc(self):
         self.toc_tree.clear()
@@ -1970,8 +2011,9 @@ class ReaderView(QWidget):
         if self.pdf_service.page_count == 0:
             return
 
-        if self.current_page > self._session_max_page:
-            self._session_max_page = self.current_page
+        self.render_request_id += 1
+        if self._reading_session:
+            self._reading_session.clear_pages_if_changed(self.current_page, time.monotonic())
 
         self._clear_all_selections()
         self._cancel_active_prefetch_workers()
@@ -1996,7 +2038,10 @@ class ReaderView(QWidget):
         self._refresh_page_overlays()
         self._position_floating_overlays()
 
-        self.settings.update_book_progress(self.current_path, self.current_page, total)
+        position = (self.current_page, total)
+        if (position != self._last_saved_position
+                and self.settings.update_book_progress(self.current_path, self.current_page, total)):
+            self._last_saved_position = position
 
         left_p = self.current_page
         show_dual_canvas = is_dual and not (is_cover_single and left_p == 0)
@@ -2013,38 +2058,31 @@ class ReaderView(QWidget):
             self._apply_pixmaps(cached_l, cached_r)
             return
 
-        self.render_request_id += 1
         worker = PageRenderWorker(
             self.render_request_id, self.pdf_service, self.render_service,
-            left_p, show_dual_canvas, zoom, fg, bg, dpr, preserve_images=preserve
+            key_l, show_dual_canvas and left_p + 1 < total,
         )
         worker.signals.rendered.connect(self._on_page_rendered)
         self.thread_pool.start(worker)
 
-    def _on_page_rendered(self, req_id, page_num, left_img, right_img):
-        if req_id != self.render_request_id or page_num != self.current_page:
+    def _on_page_rendered(self, req_id, cache_key, left_img, right_img):
+        path, page_num, zoom, fg, bg, dpr, preserve = cache_key
+        if (req_id != self.render_request_id or path != self.current_path
+                or page_num != self.current_page):
             return
-
-        dpr = self.devicePixelRatioF()
-        zoom = round(self.settings.get("zoom", 1.35), 3)
-        fg = self.settings.get("text_color")
-        bg = self.settings.get("bg_color")
-        preserve = self.settings.get("preserve_images", True)
 
         left_px = QPixmap()
         if left_img and not left_img.isNull():
             left_img.setDevicePixelRatio(dpr)
             left_px = QPixmap.fromImage(left_img)
-            self.cache_service.put_page_pixmap(
-                (self.current_path, page_num, zoom, fg, bg, dpr, preserve), left_px
-            )
+            self.cache_service.put_page_pixmap(cache_key, left_px)
 
         right_px = None
         if right_img and not right_img.isNull():
             right_img.setDevicePixelRatio(dpr)
             right_px = QPixmap.fromImage(right_img)
             self.cache_service.put_page_pixmap(
-                (self.current_path, page_num + 1, zoom, fg, bg, dpr, preserve), right_px
+                (path, page_num + 1, zoom, fg, bg, dpr, preserve), right_px
             )
 
         self._apply_pixmaps(left_px, right_px)
@@ -2064,6 +2102,7 @@ class ReaderView(QWidget):
         self.lbl_left_page.set_page_data(left_px, lp, zoom, left_words, left_hls, lp in bms)
 
         show_dual_canvas = is_dual and not (is_cover_single and lp == 0)
+        visible_pages = [lp] if not left_px.isNull() else []
 
         if show_dual_canvas and right_px and not right_px.isNull():
             rp = lp + 1
@@ -2071,9 +2110,12 @@ class ReaderView(QWidget):
             right_hls = [h for h in all_hls if h.get("page") == rp]
             self.lbl_right_page.set_page_data(right_px, rp, zoom, right_words, right_hls, rp in bms)
             self.lbl_right_page.show()
+            visible_pages.append(rp)
         else:
             self.lbl_right_page.hide()
 
+        if self._reading_session:
+            self._reading_session.show_pages(visible_pages, time.monotonic())
         self._apply_search_highlights_to_sheets()
         self.canvas.verticalScrollBar().setValue(0)
         QTimer.singleShot(0, self._position_floating_overlays)
@@ -2126,15 +2168,15 @@ class ReaderView(QWidget):
             key = (self.current_path, p, zoom, fg, bg, dpr, preserve)
             if self.cache_service.get_page_pixmap(key) is None:
                 worker = PagePrefetchWorker(
-                    self.current_path, self.pdf_service, self.render_service,
+                    self.render_request_id, self.current_path, self.pdf_service, self.render_service,
                     p, zoom, fg, bg, dpr, preserve_images=preserve, need_words=True
                 )
                 worker.signals.prefetched.connect(self._on_page_prefetched)
                 self._active_prefetch_workers.append(worker)
                 self.thread_pool.start(worker)
 
-    def _on_page_prefetched(self, path, page_num, zoom, fg, bg, dpr, preserve, qimg, words):
-        if path != self.current_path:
+    def _on_page_prefetched(self, req_id, path, page_num, zoom, fg, bg, dpr, preserve, qimg, words):
+        if req_id != self.render_request_id or path != self.current_path:
             return
         if words is not None:
             self.cache_service.put_page_words(path, page_num, words)
@@ -2304,7 +2346,14 @@ class ReaderView(QWidget):
             self.request_render()
 
     def close_book(self):
+        self.release_book()
+        self.back_to_library.emit()
+
+    def release_book(self):
         self._flush_reading_session()
+        self._reading_timer.stop()
+        self._reading_session = None
+        self.render_request_id += 1
         self.stop_tts()
         self.close_book_search_if_open()
         self._cancel_active_search_worker()
@@ -2312,5 +2361,3 @@ class ReaderView(QWidget):
         self._clear_all_selections()
         self.pdf_service.close_document()
         self.current_path = ""
-        self._session_start_ts = 0.0
-        self.back_to_library.emit()

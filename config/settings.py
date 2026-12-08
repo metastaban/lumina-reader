@@ -1,6 +1,8 @@
 import os
 import sys
 import json
+import logging
+import tempfile
 import time
 import uuid
 from datetime import datetime, date
@@ -24,6 +26,7 @@ ICONS_DIR = os.path.join(ASSETS_DIR, "icons")
 APP_ICON_PATH = os.path.join(ICONS_DIR, "app_icon.ico")
 CACHE_DIR = os.path.join(USER_DATA_DIR, ".cache", "covers")
 SETTINGS_FILE = os.path.join(USER_DATA_DIR, "lumina_settings.json")
+logger = logging.getLogger(__name__)
 
 READING_PRESETS = [
     {"key": "obsidian", "bg": 0x12141A, "fg": 0xE4E6EB},
@@ -43,7 +46,10 @@ HIGHLIGHT_COLORS = [
 
 
 class SettingsManager:
-    def __init__(self):
+    def __init__(self, report_error=None):
+        self._report_error = report_error
+        self._load_issue = None
+        self._save_failed = False
         detected_lang = detect_system_language()
         default_voice = "tr-TR-EmelNeural" if detected_lang == "tr" else "en-US-AriaNeural"
         cur_year = datetime.now().year
@@ -82,8 +88,11 @@ class SettingsManager:
         if lang not in SUPPORTED_LANGUAGES:
             lang = detected_lang
             self.data["language"] = lang
-            self.save()
+            if not self._load_issue:
+                self.save()
         Translator.set_language(lang)
+        if self._load_issue and self._report_error:
+            self._report_error(*self._load_issue)
 
     @staticmethod
     def today_display_str() -> str:
@@ -142,21 +151,73 @@ class SettingsManager:
         if not rlists:
             rlists.append(default_list)
 
-    def load(self):
-        if os.path.exists(SETTINGS_FILE):
-            try:
-                with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
-                    loaded = json.load(f)
-                    self.data.update(loaded)
-            except Exception:
-                pass
+    @staticmethod
+    def _read_settings(path):
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            raise ValueError("Settings JSON must contain an object")
+        return data
 
-    def save(self):
+    @staticmethod
+    def _write_settings(path, data):
+        temp_file = tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=os.path.dirname(path),
+            prefix=".lumina-settings-", suffix=".tmp", delete=False,
+        )
+        temp_path = temp_file.name
         try:
-            with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
-                json.dump(self.data, f, indent=4, ensure_ascii=False)
-        except Exception:
+            with temp_file as f:
+                json.dump(data, f, indent=4, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp_path, path)
+        finally:
+            if os.path.exists(temp_path):
+                os.unlink(temp_path)
+
+    def load(self):
+        problem = None
+        try:
+            self.data.update(self._read_settings(SETTINGS_FILE))
+            return
+        except FileNotFoundError:
             pass
+        except (OSError, ValueError) as exc:
+            problem = exc
+
+        try:
+            self.data.update(self._read_settings(SETTINGS_FILE + ".bak"))
+        except FileNotFoundError:
+            if problem is not None:
+                self._load_issue = ("unreadable", str(problem))
+        except (OSError, ValueError) as exc:
+            self._load_issue = ("unreadable", str(problem or exc))
+        else:
+            self._load_issue = ("recovered", SETTINGS_FILE + ".bak")
+
+    def save(self, *, notify=True):
+        try:
+            try:
+                previous = self._read_settings(SETTINGS_FILE)
+            except FileNotFoundError:
+                previous = None
+            except ValueError:
+                # Never rotate an invalid primary over the last usable backup.
+                self._read_settings(SETTINGS_FILE + ".bak")
+                previous = None
+
+            if previous is not None:
+                self._write_settings(SETTINGS_FILE + ".bak", previous)
+            self._write_settings(SETTINGS_FILE, self.data)
+        except (OSError, ValueError, TypeError) as exc:
+            logger.warning("Could not save Lumina Reader data: %s", exc)
+            if notify and self._report_error and not self._save_failed:
+                self._save_failed = True
+                self._report_error("save", str(exc))
+            return False
+        self._save_failed = False
+        return True
 
     def _migrate_legacy_library(self):
         legacy_folder = self.data.pop("last_folder", "")
@@ -325,7 +386,7 @@ class SettingsManager:
         recent = [p for p in self.data.get("recent_books", []) if p != file_path]
         recent.insert(0, file_path)
         self.data["recent_books"] = recent[:40]
-        self.save()
+        return self.save()
 
     def mark_book_completed(self, file_path: str, total_pages: int):
         total = max(1, int(total_pages))
@@ -365,11 +426,15 @@ class SettingsManager:
         total_pages: int,
         reading_list: str,
         finished_date: str,
+        *,
+        autosave: bool = True,
     ):
         """Arşiv tablosundan dijital (PDF) bir kitabın arşiv ve ilerleme bilgilerini günceller."""
         total = max(1, int(total_pages))
         state = self.get_book_state(file_path)
-        old_page_1b = (int(state.get("page", 0)) + 1) if int(state.get("page", 0)) > 0 else 0
+        old_page = int(state.get("page", 0))
+        was_reading = state.get("status_override") in ("reading", "completed")
+        old_page_1b = old_page + 1 if old_page > 0 or was_reading else 0
 
         if status == "unread":
             state["page"] = 0
@@ -417,7 +482,8 @@ class SettingsManager:
                 file_path, "digital", pages_read=diff, seconds=0, autosave=False, activity_date_iso=act_iso
             )
 
-        self.save()
+        if autosave:
+            self.save()
 
     # --- OKUMA LİSTELERİ VE FİZİKSEL KİTAP YÖNETİMİ ---
     def get_reading_lists(self) -> list:
@@ -467,6 +533,8 @@ class SettingsManager:
         total_pages: int,
         reading_list: str,
         finished_date: str,
+        *,
+        autosave: bool = True,
     ) -> dict:
         total = max(1, int(total_pages or 1))
         cur = max(0, min(total, int(current_page or 0)))
@@ -511,7 +579,8 @@ class SettingsManager:
                 item["id"], "physical", pages_read=cur, seconds=0, autosave=False, activity_date_iso=act_iso
             )
 
-        self.save()
+        if autosave:
+            self.save()
         return item
 
     def update_physical_book(
@@ -525,6 +594,8 @@ class SettingsManager:
         total_pages: int,
         reading_list: str,
         finished_date: str,
+        *,
+        autosave: bool = True,
     ):
         target = self.get_physical_book(book_id)
         if target is None:
@@ -570,7 +641,8 @@ class SettingsManager:
                 book_id, "physical", pages_read=diff, seconds=0, autosave=False, activity_date_iso=act_iso
             )
 
-        self.save()
+        if autosave:
+            self.save()
 
     def remove_physical_book(self, book_id: str):
         self.data["physical_books"] = [
@@ -590,7 +662,7 @@ class SettingsManager:
     ):
         pages = max(0, int(pages_read))
         secs = max(0, int(seconds))
-        if pages == 0 and secs < 15:
+        if pages == 0 and secs == 0:
             return
 
         target_date = activity_date_iso or self.today_iso_str()

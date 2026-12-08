@@ -1163,7 +1163,13 @@ class ArchiveView(QWidget):
         if not dlg.exec():
             return
 
-        result = commit_import_rows(self.settings, dlg.get_approved_rows())
+        try:
+            result = commit_import_rows(self.settings, dlg.get_approved_rows())
+        except OSError:
+            QMessageBox.warning(
+                self, t("archive.import.save_error_title"), t("archive.import.save_error_body")
+            )
+            return
         self.refresh_data()
         self.archive_modified.emit()
 
