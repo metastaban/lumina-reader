@@ -1,13 +1,8 @@
 
 VSVersionInfo(
   ffi=FixedFileInfo(
-<<<<<<< HEAD
     filevers=(1, 8, 0, 0),
     prodvers=(1, 8, 0, 0),
-=======
-    filevers=(1, 7, 2, 0),
-    prodvers=(1, 7, 2, 0),
->>>>>>> origin/main
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -23,20 +18,12 @@ VSVersionInfo(
           [
             StringStruct('CompanyName', 'Lumina'),
             StringStruct('FileDescription', 'Lumina Reader - Desktop PDF Reader'),
-<<<<<<< HEAD
             StringStruct('FileVersion', '1.8.0.0'),
-=======
-            StringStruct('FileVersion', '1.7.2.0'),
->>>>>>> origin/main
             StringStruct('InternalName', 'LuminaReader'),
             StringStruct('LegalCopyright', 'Copyright (c) 2026 Mehmet Emin Taştaban'),
             StringStruct('OriginalFilename', 'LuminaReader.exe'),
             StringStruct('ProductName', 'Lumina Reader'),
-<<<<<<< HEAD
             StringStruct('ProductVersion', '1.8.0.0')
-=======
-            StringStruct('ProductVersion', '1.7.2.0')
->>>>>>> origin/main
           ]
         )
       ]
