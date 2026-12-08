@@ -1,14 +1,14 @@
 import os
 import sys
 import ctypes
-from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox, QStackedWidget
+from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox, QStackedWidget
 from PySide6.QtGui import QKeySequence, QShortcut, QIcon, QPixmap
 from PySide6.QtCore import Qt, QTimer
 
 from config.i18n import t
 from config.settings import SettingsManager, LOGO_PATH, APP_ICON_PATH
 from services.cache_service import CacheService
-from services.pdf_service import PdfService
+from services.pdf_service import PdfOpenError, PdfService
 from services.render_service import RenderService
 from ui.library import LibraryView
 from ui.reader import ReaderView
@@ -566,6 +566,7 @@ class LuminaApp(QMainWindow):
         self._register_shortcut("Ctrl++", self.reader_view, lambda: self.reader_view.step_zoom(0.05), Qt.WidgetWithChildrenShortcut)
         self._register_shortcut("Ctrl+-", self.reader_view, lambda: self.reader_view.step_zoom(-0.05), Qt.WidgetWithChildrenShortcut)
         self._register_shortcut("Ctrl+R", self.reader_view, self.reader_view.toggle_tts, Qt.WidgetWithChildrenShortcut)
+        self._register_shortcut("Alt+Left", self.reader_view, self.reader_view.return_to_previous_location, Qt.WidgetWithChildrenShortcut)
 
     def _on_language_changed(self, lang_code: str):
         self.library_view.retranslate_ui()
@@ -609,9 +610,42 @@ class LuminaApp(QMainWindow):
         self.stack.setCurrentWidget(self.settings_view)
 
     def _open_reader(self, file_path):
+        if not os.path.isfile(file_path) and any(
+            book.get("file_path") == file_path for book in self.settings.get_books_for_library("all")
+        ):
+            file_path = self._locate_missing_pdf(file_path)
+            if not file_path:
+                return
         if self.reader_view.open_book(file_path):
             self.stack.setCurrentWidget(self.reader_view)
             self.reader_view.canvas.setFocus()
+
+    def _locate_missing_pdf(self, old_path):
+        new_path, _ = QFileDialog.getOpenFileName(
+            self, t("library.relink.title", name=os.path.basename(old_path)),
+            os.path.dirname(old_path), t("library.relink.filter"),
+        )
+        if not new_path:
+            return ""
+        probe = PdfService()
+        try:
+            total = probe.open_document(new_path)
+        except PdfOpenError as exc:
+            QMessageBox.warning(
+                self, t("reader.open_error.title"),
+                t(f"reader.open_error.{exc}", filename=os.path.basename(new_path)),
+            )
+            return ""
+        finally:
+            probe.close_document()
+        result = self.settings.relink_book(old_path, new_path, total)
+        if result != "ok":
+            if result != "save_error":
+                QMessageBox.warning(self, t("library.relink.error"), t(f"library.relink.{result}"))
+            return ""
+        self.library_view.reload_all_from_settings()
+        self.archive_view.refresh_data()
+        return new_path
 
     def _report_settings_error(self, issue, detail):
         QTimer.singleShot(0, self, lambda: QMessageBox.warning(

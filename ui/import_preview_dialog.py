@@ -2,7 +2,7 @@ import os
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QPushButton,
     QFrame, QLineEdit, QTableWidget, QTableWidgetItem, QHeaderView,
-    QAbstractItemView, QCheckBox, QWidget
+    QAbstractItemView, QCheckBox, QPlainTextEdit, QWidget
 )
 from PySide6.QtGui import QCursor, QColor
 from PySide6.QtCore import Qt
@@ -16,6 +16,7 @@ from config.archive_io import (
     clean_cell_text,
     parse_positive_int,
     normalize_imported_date_str,
+    preview_changes,
 )
 from ui.components import load_svg_icon, ModernComboBox
 
@@ -298,6 +299,12 @@ class ImportPreviewDialog(QDialog):
         self.table.itemChanged.connect(self._on_table_item_edited)
         tc_lay.addWidget(self.table, 1)
         root.addWidget(table_card, 1)
+        self.change_details = QPlainTextEdit()
+        self.change_details.setReadOnly(True)
+        self.change_details.setMaximumHeight(110)
+        self.change_details.setAccessibleName(t("import.preview.changes_title"))
+        self.table.currentCellChanged.connect(self._show_changes)
+        root.addWidget(self.change_details)
 
         # 5. Alt Özet Çubuğu ve Onay Butonları
         footer = QHBoxLayout()
@@ -397,6 +404,63 @@ class ImportPreviewDialog(QDialog):
         lay.addWidget(lbl)
         return w
 
+    @staticmethod
+    def _target_label(target):
+        kind = target["kind"]
+        type_label = t("archive.badge.pdf" if kind == "digital" else "archive.badge.physical")
+        identity = target["ref"] if kind == "digital" else " · ".join(
+            part for part in (target.get("publisher", ""), target["ref"][-10:]) if part
+        )
+        return f'{target["title"]} · {target["author"] or "—"} ({type_label}) · {identity}'
+
+    def _make_target_cell(self, row_idx, row):
+        candidates = row["target_candidates"]
+        if len(candidates) < 2:
+            return self._make_state_badge_cell(row)
+        combo = ModernComboBox()
+        combo.addItem(t("import.preview.choose_target"), None)
+        for candidate in candidates:
+            combo.addItem(self._target_label(candidate), (candidate["kind"], candidate["ref"]))
+        combo.addItem(t("import.preview.target_new"), "new")
+        combo.setAccessibleName(t("import.preview.choose_target"))
+        combo.setCurrentIndex(max(0, combo.findData(row.get("target_choice"))))
+        combo.currentIndexChanged.connect(
+            lambda _index: self._choose_target(row_idx, combo.currentData())
+        )
+        return combo
+
+    def _choose_target(self, row_idx, choice):
+        if self._updating_table:
+            return
+        row = self.preview_rows[row_idx]
+        row["target_choice"] = choice
+        validate_preview_row(row, self.existing_index, self.settings)
+        row["include"] = row["action_state"] != "error"
+        self._refresh_row_visuals(row_idx)
+        self.table.setCurrentCell(row_idx, self.COL_TITLE)
+
+    def _show_changes(self, row_index, *_):
+        if not 0 <= row_index < len(self.preview_rows):
+            self.change_details.setPlainText(t("import.preview.select_row"))
+            return
+        row = self.preview_rows[row_index]
+        if row["action_state"] == "error":
+            detail = row["error_msg"]
+        elif not row.get("target_record"):
+            detail = t("import.preview.target_new")
+        else:
+            lines = [t("import.preview.target_record", target=self._target_label(row["target_record"]))]
+            changes = preview_changes(row, self.settings)
+            for field, old, new in changes:
+                label = self.table.horizontalHeaderItem(self.COL_TITLE + IMPORT_FIELDS.index(field)).text()
+                if field == "status":
+                    old, new = t(f"archive.status.{old}"), t(f"archive.status.{new}")
+                lines.append(f'{label}: {old if old != "" else "—"} → {new if new != "" else "—"}')
+            if not changes:
+                lines.append(t("import.preview.no_changes"))
+            detail = "\n".join(lines)
+        self.change_details.setPlainText(detail)
+
     def _make_status_combo_cell(self, row_idx: int, status_val: str) -> ModernComboBox:
         cmb = ModernComboBox()
         cmb.addItem(t("archive.status.unread"), "unread")
@@ -408,6 +472,7 @@ class ImportPreviewDialog(QDialog):
         return cmb
 
     def _render_full_table(self):
+        current_row = self.table.currentRow()
         self._updating_table = True
         self.table.clearContents()
         self.table.setRowCount(len(self.preview_rows))
@@ -417,6 +482,9 @@ class ImportPreviewDialog(QDialog):
 
         self._updating_table = False
         self._refresh_summary_bar()
+        if self.preview_rows:
+            self.table.setCurrentCell(min(max(current_row, 0), len(self.preview_rows) - 1), self.COL_TITLE)
+        self._show_changes(self.table.currentRow())
 
     def _populate_single_row(self, r_idx: int, r: dict):
         # 0: Checkbox
@@ -429,7 +497,7 @@ class ImportPreviewDialog(QDialog):
         it_st = QTableWidgetItem("")
         it_st.setFlags(Qt.ItemIsEnabled)
         self.table.setItem(r_idx, self.COL_STATE, it_st)
-        self.table.setCellWidget(r_idx, self.COL_STATE, self._make_state_badge_cell(r))
+        self.table.setCellWidget(r_idx, self.COL_STATE, self._make_target_cell(r_idx, r))
 
         # 2: Kitap Adı
         it_title = QTableWidgetItem(r["title"])
@@ -469,7 +537,7 @@ class ImportPreviewDialog(QDialog):
         # 9: Bitirme Tarihi
         it_date = QTableWidgetItem(r["finished_date"])
         it_date.setTextAlignment(Qt.AlignCenter)
-        if r["action_state"] == "error" and r["title"]:
+        if r["action_state"] == "error" and r["title"] and r["error_msg"] != t("import.preview.err.choose_target"):
             it_date.setBackground(QColor(239, 68, 68, 40))
             it_date.setToolTip(r.get("error_msg", ""))
         self.table.setItem(r_idx, self.COL_DATE, it_date)
@@ -481,6 +549,7 @@ class ImportPreviewDialog(QDialog):
         self._populate_single_row(r_idx, r)
         self._updating_table = False
         self._refresh_summary_bar()
+        self._show_changes(self.table.currentRow())
 
     # =========================================================================
     # KULLANICI HÜCRE DÜZENLEMELERİ & TOPLU DÖNÜŞTÜRME İŞLEMLERİ
@@ -524,8 +593,10 @@ class ImportPreviewDialog(QDialog):
 
         if c_idx == self.COL_TITLE:
             r["title"] = clean_cell_text(val)
+            r.pop("target_choice", None)
         elif c_idx == self.COL_AUTHOR:
             r["author"] = clean_cell_text(val)
+            r.pop("target_choice", None)
         elif c_idx == self.COL_PUBLISHER:
             r["publisher"] = clean_cell_text(val)
         elif c_idx == self.COL_CUR_PAGE:
@@ -540,7 +611,7 @@ class ImportPreviewDialog(QDialog):
             else:
                 r["status"] = "reading"
         elif c_idx == self.COL_TOT_PAGE:
-            r["total_pages"] = max(1, parse_positive_int(val, default=r["total_pages"]))
+            r["entered_total_pages"] = max(1, parse_positive_int(val, default=r["total_pages"]))
         elif c_idx == self.COL_LIST:
             r["reading_list"] = clean_cell_text(val)
         elif c_idx == self.COL_DATE:
@@ -571,6 +642,7 @@ class ImportPreviewDialog(QDialog):
             r["author"] = _smart_title_case_tr(r["author"])
             r["publisher"] = _smart_title_case_tr(r["publisher"])
             r["reading_list"] = clean_cell_text(r["reading_list"])
+            r.pop("target_choice", None)
             validate_preview_row(r, self.existing_index, self.settings)
         self._render_full_table()
 

@@ -7,6 +7,7 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 from config.i18n import t
+from config.text_search import search_key
 
 
 IMPORT_FIELDS = [
@@ -355,12 +356,7 @@ def guess_column_mapping(headers: list[str]) -> dict[str, int]:
 
 
 def build_existing_book_index(settings) -> dict:
-    """
-    Mevcut PDF ve fiziksel kitaplar için hızlı eşleştirme sözlüğü üretir.
-    Öncelik: (başlık_küçük, yazar_küçük), yedek: (başlık_küçük, "")
-    """
-    digital_exact = {}
-    digital_by_title = {}
+    by_title = {}
     for meta in settings.get_books_for_library("all"):
         fp = meta.get("file_path", "")
         if not fp:
@@ -370,58 +366,47 @@ def build_existing_book_index(settings) -> dict:
         title = clean_cell_text(st.get("title") or res_t or os.path.basename(fp))
         author = clean_cell_text(st.get("author") or res_a)
         total = max(1, int(meta.get("total_pages") or st.get("total_pages") or 1))
-        entry = {"file_path": fp, "total_pages": total}
         if title:
-            digital_exact[(title.lower(), author.lower())] = entry
-            digital_by_title.setdefault(title.lower(), entry)
-
-    physical_exact = {}
-    physical_by_title = {}
+            page = int(st.get("page", 0))
+            override = st.get("status_override")
+            complete = override == "completed" or (total > 1 and page >= total - 1)
+            reading = override == "reading" or (page > 0 and override != "unread")
+            status = "completed" if complete else "reading" if reading else "unread"
+            by_title.setdefault(search_key(title), []).append({
+                **st, "ref": fp, "kind": "digital", "title": title, "author": author,
+                "total_pages": total, "status": status,
+                "current_page": total if complete else min(total, page + 1) if reading else 0,
+            })
     for pb in settings.get_physical_books():
         bid = pb.get("id", "")
         title = clean_cell_text(pb.get("title", ""))
         author = clean_cell_text(pb.get("author", ""))
         if bid and title:
-            physical_exact[(title.lower(), author.lower())] = bid
-            physical_by_title.setdefault(title.lower(), bid)
-
-    return {
-        "digital_exact": digital_exact,
-        "digital_by_title": digital_by_title,
-        "physical_exact": physical_exact,
-        "physical_by_title": physical_by_title,
-    }
+            by_title.setdefault(search_key(title), []).append({
+                **pb, "ref": bid, "kind": "physical", "title": title, "author": author,
+            })
+    return by_title
 
 
 def validate_preview_row(row_dict: dict, existing_index: dict, settings) -> dict:
     """Tek bir önizleme satırının hedef işlemini (Yeni / Güncelleme / Hatalı) ve hatalarını günceller."""
     title = clean_cell_text(row_dict.get("title", ""))
     author = clean_cell_text(row_dict.get("author", ""))
-    t_key = title.lower()
-    a_key = author.lower()
-
-    # Mevcut kayıt eşleşmesi
-    dig_match = (
-        existing_index["digital_exact"].get((t_key, a_key))
-        or (existing_index["digital_by_title"].get(t_key) if not a_key else None)
-    )
-    phy_match_id = None
-    if not dig_match and t_key:
-        phy_match_id = (
-            existing_index["physical_exact"].get((t_key, a_key))
-            or (existing_index["physical_by_title"].get(t_key) if not a_key else None)
-        )
-
-    if dig_match:
-        row_dict["target_type"] = "digital"
-        row_dict["target_ref"] = dig_match["file_path"]
-        row_dict["total_pages"] = dig_match["total_pages"]
-    elif phy_match_id:
-        row_dict["target_type"] = "physical"
-        row_dict["target_ref"] = phy_match_id
-    else:
-        row_dict["target_type"] = "new_physical"
-        row_dict["target_ref"] = ""
+    candidates = [
+        entry for entry in existing_index.get(search_key(title), [])
+        if not author or search_key(entry["author"]) == search_key(author)
+    ]
+    choice = row_dict.get("target_choice")
+    target = next((entry for entry in candidates if (entry["kind"], entry["ref"]) == choice), None)
+    if choice is None and len(candidates) == 1:
+        target = candidates[0]
+    unresolved = choice != "new" and target is None and (len(candidates) > 1 or choice is not None)
+    row_dict["target_candidates"] = candidates
+    row_dict["target_record"] = target
+    row_dict["target_type"] = target["kind"] if target else "new_physical"
+    row_dict["target_ref"] = target["ref"] if target else ""
+    entered_total = row_dict.setdefault("entered_total_pages", row_dict.get("total_pages"))
+    row_dict["total_pages"] = target["total_pages"] if target and target["kind"] == "digital" else entered_total
 
     tot = max(1, int(row_dict.get("total_pages") or 1))
     cur = max(0, min(tot, int(row_dict.get("current_page") or 0)))
@@ -452,6 +437,9 @@ def validate_preview_row(row_dict: dict, existing_index: dict, settings) -> dict
     if not title:
         row_dict["action_state"] = "error"
         row_dict["error_msg"] = t("import.preview.err.no_title")
+    elif unresolved:
+        row_dict["action_state"] = "error"
+        row_dict["error_msg"] = t("import.preview.err.choose_target")
     elif not is_date_ok:
         row_dict["action_state"] = "error"
         row_dict["error_msg"] = (
@@ -461,14 +449,29 @@ def validate_preview_row(row_dict: dict, existing_index: dict, settings) -> dict
         )
     else:
         row_dict["error_msg"] = ""
-        if dig_match:
+        if target and target["kind"] == "digital":
             row_dict["action_state"] = "update_dig"
-        elif phy_match_id:
+        elif target:
             row_dict["action_state"] = "update_phy"
         else:
             row_dict["action_state"] = "new"
 
     return row_dict
+
+
+def preview_changes(row, settings):
+    target = row.get("target_record")
+    if not target:
+        return []
+    proposed = {field: row[field] for field in IMPORT_FIELDS}
+    if proposed["status"] == "unread":
+        proposed["finished_date"] = ""
+    elif proposed["status"] == "completed":
+        proposed["finished_date"] = (
+            proposed["finished_date"] or target.get("finished_date") or settings.today_display_str()
+        )
+    return [(field, target.get(field, ""), proposed[field]) for field in IMPORT_FIELDS
+            if target.get(field, "") != proposed[field]]
 
 
 def transform_raw_rows(
@@ -554,6 +557,12 @@ def _apply_import_rows(settings, preview_rows: list[dict]) -> dict[str, int]:
         if not row.get("include") or row.get("action_state") == "error":
             skipped += 1
             continue
+        if ("target_candidates" in preview_row
+                and (row["target_type"], row["target_ref"])
+                != (preview_row["target_type"], preview_row["target_ref"])):
+            # Never turn an approved insert into an unapproved update, or change its target.
+            skipped += 1
+            continue
 
         state = row["action_state"]
         if state == "update_dig" and row.get("target_ref"):
@@ -597,10 +606,9 @@ def _apply_import_rows(settings, preview_rows: list[dict]) -> dict[str, int]:
                 autosave=False,
             )
             # Aynı dosyada tekrar eden satırların mükerrer eklenmemesi için indeksi güncelle
-            t_key = row["title"].lower()
-            a_key = row["author"].lower()
-            existing_index["physical_exact"][(t_key, a_key)] = new_item["id"]
-            existing_index["physical_by_title"].setdefault(t_key, new_item["id"])
+            existing_index.setdefault(search_key(row["title"]), []).append({
+                **new_item, "kind": "physical", "ref": new_item["id"],
+            })
             added += 1
 
     return {"added": added, "updated": updated, "skipped": skipped}

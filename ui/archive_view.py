@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QCursor, QAction, QColor, QDesktopServices
 from PySide6.QtCore import Qt, Signal, QDate, QPoint, QUrl
 from config.i18n import t
+from config.text_search import search_key, sort_key
 from config.archive_io import (
     export_archive_rows,
     read_raw_spreadsheet,
@@ -797,7 +798,7 @@ class ArchiveView(QWidget):
                 status = "completed"
                 cur_page = total
                 percent = 100
-            elif override == "unread" or page_0b <= 0:
+            elif override == "unread" or (page_0b <= 0 and override != "reading"):
                 status = "unread"
                 cur_page = 0
                 percent = 0
@@ -854,7 +855,7 @@ class ArchiveView(QWidget):
                 "sort_ts": float(pb.get("updated_at") or pb.get("created_at") or 0),
             })
 
-        rows.sort(key=lambda r: (r["sort_ts"], r["title"].lower()), reverse=True)
+        rows.sort(key=lambda r: (-r["sort_ts"], sort_key(r["title"])))
         self._all_rows = rows
         self._apply_filters()
 
@@ -865,7 +866,7 @@ class ArchiveView(QWidget):
         return "all"
 
     def _apply_filters(self):
-        q = self.search_input.text().strip().lower()
+        q = search_key(self.search_input.text().strip())
         t_filter = self._selected_type_filter()
         s_filter = self.cmb_status.currentData() or "all"
         l_filter = self.cmb_list.currentData() or "all"
@@ -879,9 +880,9 @@ class ArchiveView(QWidget):
             if l_filter != "all" and r["reading_list"] != l_filter:
                 continue
             if q:
-                haystack = (
+                haystack = search_key(
                     f"{r['title']} {r['author']} {r['publisher']} {r['reading_list']}"
-                ).lower()
+                )
                 if q not in haystack:
                     continue
             filtered.append(r)
@@ -1015,20 +1016,20 @@ class ArchiveView(QWidget):
 
         for r_idx, r in enumerate(rows):
             # 0: Kitap Adı (+ Rozet)
-            it_title = _NumericSortItem("", r["title"].lower())
+            it_title = _NumericSortItem("", sort_key(r["title"]))
             it_title.setData(Qt.UserRole, r)
             self.table.setItem(r_idx, 0, it_title)
             self.table.setCellWidget(r_idx, 0, self._make_title_cell_widget(r))
 
             # 1: Yazar
             author_txt = r["author"] or "—"
-            it_author = _NumericSortItem(author_txt, r["author"].lower() if r["author"] else "zzzz")
+            it_author = _NumericSortItem(author_txt, (not r["author"], sort_key(r["author"])))
             it_author.setForeground(QColor("#CBD5E1" if r["author"] else "#52525B"))
             self.table.setItem(r_idx, 1, it_author)
 
             # 2: Yayınevi
             pub_txt = r["publisher"] or "—"
-            it_pub = _NumericSortItem(pub_txt, r["publisher"].lower() if r["publisher"] else "zzzz")
+            it_pub = _NumericSortItem(pub_txt, (not r["publisher"], sort_key(r["publisher"])))
             it_pub.setForeground(QColor("#CBD5E1" if r["publisher"] else "#52525B"))
             self.table.setItem(r_idx, 2, it_pub)
 
@@ -1050,7 +1051,7 @@ class ArchiveView(QWidget):
 
             # 6: Okuma Listesi
             rl_txt = r["reading_list"] or "—"
-            it_rl = _NumericSortItem(rl_txt, r["reading_list"].lower() if r["reading_list"] else "zzzz")
+            it_rl = _NumericSortItem(rl_txt, (not r["reading_list"], sort_key(r["reading_list"])))
             it_rl.setForeground(QColor("#93C5FD" if r["reading_list"] else "#52525B"))
             self.table.setItem(r_idx, 6, it_rl)
 
@@ -1088,9 +1089,27 @@ class ArchiveView(QWidget):
             self.archive_modified.emit()
 
     def _on_export_clicked(self):
-        rows_to_export = self._filtered_rows if self._filtered_rows else self._all_rows
-        if not rows_to_export:
+        if not self._all_rows:
             QMessageBox.information(self, t("archive.title"), t("archive.empty"))
+            return
+        scope = QMessageBox(self)
+        scope.setWindowTitle(t("archive.export.scope_title"))
+        scope.setText(t("archive.export.scope_prompt"))
+        visible = scope.addButton(
+            t("archive.export.scope_visible", count=len(self._filtered_rows)), QMessageBox.ActionRole
+        )
+        all_rows = scope.addButton(
+            t("archive.export.scope_all", count=len(self._all_rows)), QMessageBox.ActionRole
+        )
+        scope.addButton(QMessageBox.Cancel)
+        visible.setEnabled(bool(self._filtered_rows))
+        scope.exec()
+        chosen = scope.clickedButton()
+        if chosen == visible:
+            rows_to_export = self._filtered_rows
+        elif chosen == all_rows:
+            rows_to_export = self._all_rows
+        else:
             return
 
         default_path = os.path.join(
@@ -1314,14 +1333,7 @@ class ArchiveView(QWidget):
             return
 
         if chosen == act_open and is_digital:
-            if os.path.exists(fp):
-                self.open_book_requested.emit(fp)
-            else:
-                QMessageBox.warning(
-                    self,
-                    t("library.missing.title"),
-                    t("library.missing.body", name=os.path.basename(fp))
-                )
+            self.open_book_requested.emit(fp)
         elif chosen == act_edit:
             self._edit_row_book(row_data)
         elif chosen == act_fav and is_digital:

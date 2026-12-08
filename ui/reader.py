@@ -609,6 +609,8 @@ class ReaderView(QWidget):
         self.full_book_title = ""
         self.current_page = 0
         self._last_saved_position = None
+        self._previous_location = None
+        self._restore_scroll = None
         self.render_request_id = 0
         self.is_fullscreen = False
         self._active_selection = None
@@ -626,6 +628,7 @@ class ReaderView(QWidget):
         self._search_query = ""
         self._search_matches = []
         self._search_idx = -1
+        self._saved_search_origin = False
         self._search_request_id = 0
         self._active_search_worker = None
         self._search_debounce = QTimer(self)
@@ -993,8 +996,15 @@ class ReaderView(QWidget):
             }
         """)
         self.btn_jump_page.clicked.connect(self._open_jump_dialog)
+        self.btn_previous_location = QPushButton()
+        self.btn_previous_location.setIcon(load_svg_icon("rotate-ccw", "#E4E6EB", 16))
+        self.btn_previous_location.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_previous_location.clicked.connect(self.return_to_previous_location)
+        self.btn_previous_location.setEnabled(False)
+        self._translate_previous_location()
 
         bb.addWidget(self.chapter_scrubber, 1, Qt.AlignVCenter)
+        bb.addWidget(self.btn_previous_location)
         bb.addWidget(self.btn_jump_page)
 
         root.addWidget(self.top_bar)
@@ -1011,6 +1021,7 @@ class ReaderView(QWidget):
         self.popover.zoom_step.connect(self.step_zoom)
 
     def retranslate_ui(self):
+        self._translate_previous_location()
         self.btn_back.setToolTip(t("reader.back"))
         self.btn_toc.setToolTip(t("reader.toc_tooltip"))
         self.btn_search.setToolTip(t("reader.search_tooltip"))
@@ -1229,9 +1240,12 @@ class ReaderView(QWidget):
         match = self._search_matches[idx]
         self.search_overlay.set_match_status(idx + 1, len(self._search_matches), has_query=True)
 
+        if not self._saved_search_origin:
+            self._remember_location()
+            self._saved_search_origin = True
         target_page = match["page"]
         if self._sheet_for_page(target_page) is None:
-            self.jump_to_page(target_page)
+            self.jump_to_page(target_page, remember=False)
         else:
             self._apply_search_highlights_to_sheets()
 
@@ -1241,6 +1255,7 @@ class ReaderView(QWidget):
         self._search_query = ""
         self._search_matches = []
         self._search_idx = -1
+        self._saved_search_origin = False
         self._apply_search_highlights_to_sheets()
         self.canvas.setFocus()
 
@@ -1447,7 +1462,7 @@ class ReaderView(QWidget):
             next_p = self.tts_reading_page + 1
             if next_p < self.pdf_service.page_count:
                 if self._sheet_for_page(next_p) is None:
-                    self.jump_to_page(next_p)
+                    self.jump_to_page(next_p, remember=False)
                 self.start_tts_for_page(next_p)
                 return
 
@@ -1912,6 +1927,9 @@ class ReaderView(QWidget):
         self.tts_prefetch_cache.clear()
         self.current_path = file_path
         self._last_saved_position = None
+        self._previous_location = None
+        self._restore_scroll = None
+        self.btn_previous_location.setEnabled(False)
         self._clear_all_selections()
         self.cache_service.clear_pages()
 
@@ -2012,6 +2030,8 @@ class ReaderView(QWidget):
             return
 
         self.render_request_id += 1
+        if self._restore_scroll and self._restore_scroll[0] != self.current_page:
+            self._restore_scroll = None
         if self._reading_session:
             self._reading_session.clear_pages_if_changed(self.current_page, time.monotonic())
 
@@ -2118,6 +2138,12 @@ class ReaderView(QWidget):
             self._reading_session.show_pages(visible_pages, time.monotonic())
         self._apply_search_highlights_to_sheets()
         self.canvas.verticalScrollBar().setValue(0)
+        if self._restore_scroll and self._restore_scroll[0] == lp:
+            _, horizontal, vertical = self._restore_scroll
+            self._restore_scroll = None
+            self.page_stage.layout().activate()
+            self.canvas.horizontalScrollBar().setValue(horizontal)
+            self.canvas.verticalScrollBar().setValue(vertical)
         QTimer.singleShot(0, self._position_floating_overlays)
 
         self._queue_neighbor_prefetch(lp, show_dual_canvas)
@@ -2277,17 +2303,50 @@ class ReaderView(QWidget):
         if self.settings.get("fit_mode") != "manual":
             self.request_render()
 
-    def jump_to_page(self, target_0based):
+    def _translate_previous_location(self):
+        label = t("reader.previous_location")
+        self.btn_previous_location.setToolTip(f"{label} (Alt+Left)")
+        self.btn_previous_location.setAccessibleName(label)
+
+    def return_to_previous_location(self):
+        if not self._previous_location or not self.current_path:
+            return
+        page, horizontal, vertical = self._previous_location
+        self._previous_location = None
+        self.btn_previous_location.setEnabled(False)
+        self.close_book_search_if_open()
+        spread = self._spread_start(page)
+        if spread == self.current_page:
+            self.canvas.horizontalScrollBar().setValue(horizontal)
+            self.canvas.verticalScrollBar().setValue(vertical)
+        else:
+            self._restore_scroll = (spread, horizontal, vertical)
+            self.jump_to_page(page, remember=False)
+
+    def _spread_start(self, page):
+        if not self.settings.get("dual_page"):
+            return page
+        if self.settings.get("dual_cover_page", True):
+            return page - 1 if page > 0 and page % 2 == 0 else page
+        return page - page % 2
+
+    def _remember_location(self):
+        self._restore_scroll = None
+        self._previous_location = (
+            self.current_page, self.canvas.horizontalScrollBar().value(),
+            self.canvas.verticalScrollBar().value(),
+        )
+        self.btn_previous_location.setEnabled(True)
+
+    def jump_to_page(self, target_0based, *, remember=True):
         total = self.pdf_service.page_count
         if total == 0:
             return
-        target = max(0, min(total - 1, target_0based))
-        if self.settings.get("dual_page"):
-            if self.settings.get("dual_cover_page", True):
-                if target > 0 and target % 2 == 0:
-                    target -= 1
-            else:
-                target -= target % 2
+        target = self._spread_start(max(0, min(total - 1, target_0based)))
+        if target == self.current_page:
+            return
+        if remember:
+            self._remember_location()
         self.current_page = target
         self.request_render()
 

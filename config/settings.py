@@ -5,6 +5,7 @@ import logging
 import tempfile
 import time
 import uuid
+from copy import deepcopy
 from datetime import datetime, date
 from config.i18n import detect_system_language, Translator, SUPPORTED_LANGUAGES
 
@@ -291,7 +292,18 @@ class SettingsManager:
     def update_library_books(self, lib_id: str, books_meta: list):
         lib = self.get_library(lib_id)
         if lib is not None:
-            lib["books"] = books_meta
+            previous = {self._path_key(b["file_path"]): b for b in lib.get("books", []) if b.get("file_path")}
+            scanned = set()
+            for book in books_meta:
+                key = self._path_key(book["file_path"])
+                scanned.add(key)
+                if previous.get(key, {}).get("relinked"):
+                    book["relinked"] = True
+            # A missing drive or a move is not a request to forget the book.
+            lib["books"] = books_meta + [
+                book for key, book in previous.items()
+                if key not in scanned and (book.get("relinked") or not os.path.isfile(book["file_path"]))
+            ]
             self.save()
 
     def update_library_subfolders(self, lib_id: str, include_subfolders: bool):
@@ -322,6 +334,56 @@ class SettingsManager:
         return list(lib.get("books", [])) if lib else []
 
     # --- FAVORİLER & DİJİTAL KİTAP DURUMU ---
+    @staticmethod
+    def _path_key(path):
+        return os.path.normcase(os.path.abspath(path))
+
+    def relink_book(self, old_path, new_path, total_pages):
+        """Move the PDF reference and all user data as one saved change."""
+        old_key, new_key = self._path_key(old_path), self._path_key(new_path)
+        catalogs = [book for lib in self.get_libraries() for book in lib.get("books", [])]
+        user_paths = (
+            list(self.data.get("books", {})) + list(self.data.get("annotations", {}))
+            + self.data.get("favorites", []) + self.data.get("recent_books", [])
+            + [entry["book_ref"] for entry in self.data.get("reading_logs", [])
+               if entry.get("book_type") == "digital" and entry.get("book_ref")]
+        )
+        if old_key == new_key or any(self._path_key(path) == new_key for path in user_paths):
+            return "conflict"
+        if not any(book.get("file_path") == old_path for book in catalogs):
+            return "missing"
+
+        original_data = self.data
+        self.data = deepcopy(original_data)
+        committed = False
+        try:
+            for library in self.get_libraries():
+                books = library.get("books", [])
+                source = next((book for book in books if book.get("file_path") == old_path), None)
+                if source is not None:
+                    library["books"] = [
+                        book for book in books
+                        if book is source or (book.get("file_path")
+                            and self._path_key(book["file_path"]) not in (old_key, new_key))
+                    ]
+                    source.update(file_path=new_path, total_pages=total_pages, relinked=True)
+            for key in ("books", "annotations"):
+                entries = self.data.get(key, {})
+                if old_path in entries:
+                    entries[new_path] = entries.pop(old_path)
+            if new_path in self.data.get("books", {}):
+                self.data["books"][new_path]["total_pages"] = total_pages
+            for key in ("recent_books", "favorites"):
+                self.data[key] = [new_path if path == old_path else path for path in self.data.get(key, [])]
+            for entry in self.data.get("reading_logs", []):
+                if entry.get("book_type") == "digital" and entry.get("book_ref") == old_path:
+                    entry["book_ref"] = new_path
+            committed = self.save()
+            return "ok" if committed else "save_error"
+        finally:
+            if not committed:
+                self.data = original_data
+
     def is_favorite(self, file_path) -> bool:
         return file_path in self.data.get("favorites", [])
 

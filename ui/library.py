@@ -20,6 +20,7 @@ from ui.components import (
 )
 from workers.pdf_worker import MultiLibraryScanWorker
 from config.i18n import t, Translator
+from config.text_search import search_key, sort_key
 
 
 class CollapsibleSectionHeader(QFrame):
@@ -968,6 +969,8 @@ class LibraryView(QWidget):
         self._update_folder_card_labels()
         self._update_view_subtitle()
         self._update_hero_card()
+        self._filter_sidebar_libraries(self.lib_search_input.text())
+        self._apply_filters()
 
     def eventFilter(self, watched, event):
         if watched == self.scroll.viewport() and event.type() == QEvent.Resize:
@@ -1028,10 +1031,10 @@ class LibraryView(QWidget):
         self._filter_sidebar_libraries(self.lib_search_input.text())
 
     def _filter_sidebar_libraries(self, query_text: str):
-        q = query_text.strip().lower()
+        q = search_key(query_text.strip())
         for lid, item in self.lib_nav_items.items():
             lib = self.settings.get_library(lid)
-            name = (lib["name"] if lib else "").lower()
+            name = search_key(lib["name"] if lib else "")
             item.setVisible(not q or q in name)
 
     def _select_library(self, lib_id: str):
@@ -1329,22 +1332,7 @@ class LibraryView(QWidget):
         self._apply_filters()
 
     def _on_book_clicked(self, file_path):
-        if not os.path.exists(file_path):
-            file_name = os.path.basename(file_path)
-            QMessageBox.warning(
-                self,
-                t("library.missing.title"),
-                t("library.missing.body", name=file_name)
-            )
-            self._remove_missing_book(file_path)
-            return
-
         self.book_selected.emit(file_path)
-
-    def _remove_missing_book(self, file_path):
-        self.settings.remove_book(file_path)
-        self._rebuild_libraries_sidebar()
-        self._load_active_library_catalog()
 
     def _on_mark_book_completed(self, file_path: str):
         total = 1
@@ -1366,7 +1354,6 @@ class LibraryView(QWidget):
                 t("library.missing.title"),
                 t("library.missing.body", name=os.path.basename(file_path))
             )
-            self._remove_missing_book(file_path)
             return
 
         if sys.platform == "win32":
@@ -1446,7 +1433,7 @@ class LibraryView(QWidget):
         self._apply_filters()
 
     def _apply_filters(self):
-        query = self.search_input.text().strip().lower()
+        query = search_key(self.search_input.text().strip())
         sort_by = self.sort_combo.currentData()
 
         for sec in self.sections:
@@ -1470,10 +1457,10 @@ class LibraryView(QWidget):
                     card.hide()
                     continue
 
-                haystack = (
+                haystack = search_key(
                     f"{card.display_title} {card.display_author} "
                     f"{meta.get('title', '')} {meta.get('author', '')}"
-                ).lower()
+                )
                 if query and query not in haystack:
                     card.hide()
                     continue
@@ -1481,7 +1468,7 @@ class LibraryView(QWidget):
                 filtered.append(card)
 
             if sort_by == "title":
-                filtered.sort(key=lambda c: c.display_title.lower())
+                filtered.sort(key=lambda c: sort_key(c.display_title))
             elif sort_by == "progress":
                 filtered.sort(
                     key=lambda c: c.book_state.get("page", 0) / max(1, c.meta["total_pages"]),

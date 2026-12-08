@@ -232,6 +232,7 @@ class HelpView(QWidget):
 
         shortcut_defs = [
             ("settings.sc.nav", "← / → / Space"),
+            ("reader.previous_location", "Alt + ←"),
             ("settings.sc.tts", "Ctrl + R"),
             ("settings.sc.fs", "F11 / Esc"),
             ("settings.sc.bm", "Ctrl + D"),
