@@ -22,15 +22,11 @@ class TtsService:
 
     @staticmethod
     def prepare_words_for_tts(raw_words: list, filter_rects: list = None) -> tuple[str, list]:
-        """
-        PDF kelime listesinden akıcı TTS metni üretir ve her kelimenin sayfa koordinatlarını korur.
-        Satır sonunda tire (-) ile bölünmüş kelimeleri birleştirerek hecelemeyi önler.
-        Dönüş: (temiz_metin, [{"norm": str, "rects": [[x0,y0,x1,y1], ...]}, ...])
-        """
+        """Build speech text and a normalized word-to-rectangle mapping, joining words split by line-break hyphens."""
         if not raw_words:
             return "", []
 
-        # Eğer yalnızca seçili bir aralık okunacaksa ilgili kelimeleri filtrele
+        # Restrict the word list when reading a selection.
         selected_words = []
         if filter_rects:
             for w in raw_words:
@@ -56,7 +52,7 @@ class TtsService:
             block_no = w[5]
             line_no = w[6]
 
-            # Satır sonu tire birleştirmesi (örn: "kitap-" + "lar" -> "kitaplar")
+            # Rejoin words split by a hyphen at line breaks.
             if (
                 len(text) >= 2
                 and text.endswith("-")
@@ -85,7 +81,7 @@ class TtsService:
             })
             i += 1
 
-        # Okuma metnini ve normalize kelime haritasını oluştur
+        # Build the speech text and normalized word index.
         pieces = []
         word_entries = []
         prev_block = None
@@ -116,10 +112,7 @@ class TtsService:
         return f"{pct:+d}%"
 
     def synthesize(self, text: str, voice: str = "tr-TR-EmelNeural", speed: float = 1.0) -> tuple[str, list]:
-        """
-        Metni MP3'e dönüştürür ve kelime zaman damgalarını döndürür.
-        Aynı metin+ses+hız daha önce üretildiyse doğrudan önbellekten döndürür.
-        """
+        """Return an MP3 path and word timestamps, reusing cached audio for the same text, voice, and speed."""
         cleaned = (text or "").strip()
         if not cleaned:
             return "", []

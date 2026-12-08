@@ -28,6 +28,14 @@ TRANSLATIONS = {
         "sidebar.books_indexed": "{count} books indexed",
         "sidebar.scan_library": "Scan Library",
         "sidebar.scan_all_libraries": "Scan All Libraries",
+        "sidebar.scan_all_short": "Scan all",
+        "sidebar.library_section": "Libraries",
+        "library.group.none": "No grouping",
+        "library.group.library": "Group by library",
+        "library.group.author": "Group by author",
+        "library.group.label": "Book grouping",
+        "library.group.unknown_author": "Unknown author",
+        "library.hide_completed": "Hide completed",
         "sidebar.scan_tooltip": "Rescan the active library folder",
         "sidebar.scanning": "Scanning...",
         "sidebar.folders_linked": "{count} folders linked",
@@ -224,6 +232,21 @@ TRANSLATIONS = {
         "ctx.enter_fs": "Fullscreen Mode (F11)",
 
         "settings.title": "Settings",
+        "appearance.title": "Appearance",
+        "appearance.description": "Change the interface colors without changing the PDF reading theme.",
+        "appearance.system": "Follow system",
+        "appearance.day": "Day",
+        "appearance.night": "Night",
+        "reader.more": "More reading tools",
+        "archive.clear_filters": "Clear filters",
+        "archive.columns": "Columns",
+        "stats.all_time": "All time",
+        "stats.year_section": "Selected year",
+        "stats.breakdown": "Archive breakdown · all time",
+        "stats.year_summary": "{active_days} active days · {pages} logged pages",
+        "nav.archive": "Archive",
+        "nav.stats": "Statistics",
+        "nav.help": "Help",
         "settings.storage.title": "Lumina Reader Data",
         "settings.storage.recovered": "Your saved data was loaded from the last intact backup:\n{detail}",
         "settings.storage.unreadable": "Saved data could not be loaded. Check the original data file and its backup.\n\n{detail}",
@@ -295,7 +318,7 @@ TRANSLATIONS = {
 
         "help.sec.shortcuts.title": "5. Essential Keyboard Shortcuts",
 
-        # --- KİTAP ARŞİVİ (TABLO GÖRÜNÜMÜ) ---
+        # --- Book archive table ---
         "archive.back": "Back to Library",
         "archive.title": "Book Archive",
         "archive.subtitle": "Track your digital PDF catalog and physical books in one unified table",
@@ -408,7 +431,7 @@ TRANSLATIONS = {
         "import.preview.done_title": "Import Completed",
         "import.preview.done_body": "Archive updated successfully:\n\n• {added} new physical books added\n• {updated} existing books updated\n• {skipped} rows skipped",
 
-        # --- İSTATİSTİKLER VE GRAFİKLER EKRANI ---
+        # --- Statistics and charts ---
         "stats.back": "Back to Library",
         "stats.title": "Reading Statistics",
         "stats.subtitle": "Personal reading habits, annual goals, and archive analytics",
@@ -420,11 +443,11 @@ TRANSLATIONS = {
         "stats.kpi.pages_sub": "Out of {total_pages} cataloged pages ({percent}%)",
         "stats.kpi.streak_title": "ACTIVE STREAK",
         "stats.kpi.streak_val": "{days} days",
-        "stats.kpi.streak_sub": "Best streak: {best} days  •  {active_days} active days in {year}",
+        "stats.kpi.streak_sub": "Best streak: {best} days  •  {active_days} active days",
         "stats.kpi.time_title": "DIGITAL READING TIME",
         "stats.kpi.time_hm": "{hours}h {mins}m",
         "stats.kpi.time_m": "{mins} min",
-        "stats.kpi.time_sub": "{year} logged: {year_pages} pages",
+        "stats.kpi.time_sub": "{pages} pages logged across all books",
 
         "stats.goal.section": "ANNUAL READING GOAL ({year})",
         "stats.goal.center_sub": "of {goal} books",
@@ -472,6 +495,14 @@ TRANSLATIONS = {
         "sidebar.books_indexed": "{count} kitap kayıtlı",
         "sidebar.scan_library": "Kütüphaneyi Tara",
         "sidebar.scan_all_libraries": "Tüm Kütüphaneleri Tara",
+        "sidebar.scan_all_short": "Tümünü Tara",
+        "sidebar.library_section": "Kütüphaneler",
+        "library.group.none": "Gruplama yok",
+        "library.group.library": "Kütüphaneye göre",
+        "library.group.author": "Yazara göre",
+        "library.group.label": "Kitap gruplama",
+        "library.group.unknown_author": "Yazarı bilinmiyor",
+        "library.hide_completed": "Tamamlananları gizle",
         "sidebar.scan_tooltip": "Aktif kütüphane klasörünü yeniden tara",
         "sidebar.scanning": "Taranıyor...",
         "sidebar.folders_linked": "{count} klasör bağlı",
@@ -668,6 +699,21 @@ TRANSLATIONS = {
         "ctx.enter_fs": "Tam Ekran Modu (F11)",
 
         "settings.title": "Ayarlar",
+        "appearance.title": "Arayüz görünümü",
+        "appearance.description": "PDF okuma temasını değiştirmeden arayüz renklerini seçin.",
+        "appearance.system": "Sistemi izle",
+        "appearance.day": "Gündüz",
+        "appearance.night": "Gece",
+        "reader.more": "Diğer okuma araçları",
+        "archive.clear_filters": "Filtreleri temizle",
+        "archive.columns": "Sütunlar",
+        "stats.all_time": "Tüm zamanlar",
+        "stats.year_section": "Seçili yıl",
+        "stats.breakdown": "Arşiv dağılımı · tüm zamanlar",
+        "stats.year_summary": "{active_days} etkin gün · {pages} kayıtlı sayfa",
+        "nav.archive": "Arşiv",
+        "nav.stats": "İstatistikler",
+        "nav.help": "Yardım",
         "settings.storage.title": "Lumina Reader Verileri",
         "settings.storage.recovered": "Kayıtlı veriler son sağlam yedekten yüklendi:\n{detail}",
         "settings.storage.unreadable": "Kayıtlı veriler okunamadı. Asıl veri dosyasını ve yedeğini kontrol edin.\n\n{detail}",
@@ -739,7 +785,7 @@ TRANSLATIONS = {
 
         "help.sec.shortcuts.title": "5. Temel Klavye Kısayolları",
 
-        # --- KİTAP ARŞİVİ (TABLO GÖRÜNÜMÜ) ---
+        # --- Book archive table ---
         "archive.back": "Kütüphaneye Dön",
         "archive.title": "Kitap Arşivi",
         "archive.subtitle": "Dijital PDF kitaplarınızı ve fiziksel kitaplarınızı tek tabloda takip edin",
@@ -796,7 +842,7 @@ TRANSLATIONS = {
         "archive.dialog.err_date_future": "Bitirme tarihi bugünden ileri bir tarih olamaz.",
         "nav.library": "Kütüphane",
 
-        # --- EXCEL / CSV DIŞA AKTARMA & POWER QUERY İÇE AKTARMA ---
+        # --- Excel and CSV export and import ---
         "archive.btn.import": "İçe Aktar",
         "archive.btn.export": "Dışa Aktar",
         "archive.export.dialog_title": "Kitap Arşivini Dışa Aktar",
@@ -852,7 +898,7 @@ TRANSLATIONS = {
         "import.preview.done_title": "İçe Aktarma Tamamlandı",
         "import.preview.done_body": "Arşiv başarıyla güncellendi:\n\n• {added} yeni fiziksel kitap eklendi\n• {updated} mevcut kitap güncellendi\n• {skipped} satır atlandı",
 
-        # --- İSTATİSTİKLER VE GRAFİKLER EKRANI ---
+        # --- Statistics and charts ---
         "stats.back": "Kütüphaneye Dön",
         "stats.title": "Okuma İstatistikleri",
         "stats.subtitle": "Kişisel okuma alışkanlıklarınız, yıllık hedefleriniz ve arşiv analizleriniz",
@@ -864,11 +910,11 @@ TRANSLATIONS = {
         "stats.kpi.pages_sub": "Kayıtlı {total_pages} sayfanın %{percent}'i",
         "stats.kpi.streak_title": "GÜNLÜK OKUMA SERİSİ",
         "stats.kpi.streak_val": "{days} gün",
-        "stats.kpi.streak_sub": "En uzun seri: {best} gün  •  {year} aktif: {active_days} gün",
+        "stats.kpi.streak_sub": "En uzun seri: {best} gün  •  {active_days} etkin gün",
         "stats.kpi.time_title": "DİJİTAL OKUMA SÜRESİ",
         "stats.kpi.time_hm": "{hours} sa {mins} dk",
         "stats.kpi.time_m": "{mins} dk",
-        "stats.kpi.time_sub": "{year} kaydı: {year_pages} sayfa",
+        "stats.kpi.time_sub": "Tüm kitaplarda {pages} kayıtlı sayfa",
 
         "stats.goal.section": "YILLIK OKUMA HEDEFİ ({year})",
         "stats.goal.center_sub": "/ {goal} kitap",

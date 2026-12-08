@@ -68,7 +68,7 @@ class PdfService:
             return (rect.width, rect.height)
 
     def get_page_words(self, page_num, *, target_path="") -> list:
-        """Sayfadaki kelimeleri ve PDF koordinatlarını [(x0, y0, x1, y1, word, block, line, word_no)] döndürür."""
+        """Return page words with their bounding boxes and block, line, and word indices."""
         with self.lock:
             if (not self.doc or (target_path and self.current_path != target_path)
                     or not (0 <= page_num < len(self.doc))):
@@ -83,7 +83,7 @@ class PdfService:
             return self.doc.get_toc(simple=True)
 
     def search_text(self, query: str, max_results: int = 500, cancel_check=None, target_path: str = "") -> list:
-        """Tüm kitap sayfalarında metin arar ve [{'page': int, 'rects': [[x0, y0, x1, y1]]}, ...] döndürür."""
+        """Search the active PDF and return the zero-based page index and rectangles of each match."""
         cleaned = (query or "").strip()
         if not cleaned:
             return []
@@ -136,7 +136,7 @@ class PdfService:
         title = raw_title if cls._is_valid_meta_text(raw_title) else file_stem
         author = raw_author if cls._is_valid_meta_text(raw_author) else ""
 
-        # Yazar meta verisi yoksa "Yazar Adı - Kitap Adı" kalıbını otomatik ayrıştır
+        # Parse the "Author - Title" pattern when the author metadata is empty.
         if not author:
             parts = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
             if len(parts) == 2:

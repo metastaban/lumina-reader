@@ -71,7 +71,7 @@ def _resolve_meta_title_author(meta: dict) -> tuple[str, str]:
 
 
 def clean_cell_text(val: str) -> str:
-    """Fazla boşlukları ve görünmez satır sonlarını temizler."""
+    """Collapse whitespace and remove invisible line breaks."""
     return re.sub(r"\s+", " ", (val or "")).strip()
 
 
@@ -105,18 +105,15 @@ def normalize_status_value(raw_status: str, cur_page: int = 0, total_pages: int 
 
 
 def normalize_imported_date_str(raw_val: str) -> str:
-    """
-    Farklı tablo formatlarındaki tarihleri ('YYYY-MM-DD', 'YYYY/MM/DD', 'GG/AA/YYYY' vb.)
-    Lumina'nın standart 'GG.AA.YYYY' formatına dönüştürür; tanıyamazsa ham metni döndürür.
-    """
+    """Convert recognized spreadsheet dates to DD.MM.YYYY; keep unrecognized text."""
     cleaned = clean_cell_text(raw_val)
     if not cleaned or cleaned in {"—", "-", "None", "nan", "NaT"}:
         return ""
 
-    # Saat bilgisi varsa ayıkla (Örn: '2025-04-18 00:00:00')
+    # Strip the time component from incoming date values.
     cleaned = cleaned.split(" ")[0].split("T")[0].strip()
 
-    # ISO / Goodreads formatı: YYYY-MM-DD veya YYYY/MM/DD veya YYYY.MM.DD
+    # ISO and Goodreads dates may use hyphens, slashes, or periods.
     m_iso = re.match(r"^(\d{4})[./-](\d{1,2})[./-](\d{1,2})$", cleaned)
     if m_iso:
         y, m, d = int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3))
@@ -135,7 +132,7 @@ def parse_positive_int(raw_val: str, default: int = 0) -> int:
     cleaned = clean_cell_text(str(raw_val or ""))
     if not cleaned:
         return default
-    # "S. 120 (%40)" veya "320.0" gibi hücrelerden ilk tam sayıyı yakala
+    # Extract the first integer from values such as "p. 120 (40%)" or "320.0".
     if re.match(r"^\d+(\.0+)?$", cleaned):
         return max(0, int(float(cleaned)))
     m = re.search(r"\d+", cleaned)
@@ -145,7 +142,7 @@ def parse_positive_int(raw_val: str, default: int = 0) -> int:
 
 
 # =========================================================================
-# DIŞA AKTARMA (EXCEL .XLSX & .CSV)
+# Excel and CSV export
 # =========================================================================
 def export_archive_rows(file_path: str, rows: list[dict]):
     ext = os.path.splitext(file_path)[1].lower()
@@ -249,7 +246,7 @@ def _export_to_xlsx(file_path: str, rows: list[dict]):
 
 
 # =========================================================================
-# İÇE AKTARMA OKUYUCU, SÜTUN EŞLEŞTİRME VE DOĞRULAMA MOTORU
+# Spreadsheet reading, column mapping, and validation
 # =========================================================================
 def _cell_to_str(val) -> str:
     if val is None:
@@ -262,7 +259,7 @@ def _cell_to_str(val) -> str:
 
 
 def read_raw_spreadsheet(file_path: str) -> tuple[list[str], list[list[str]]]:
-    """Excel (.xlsx) veya CSV dosyasını ham başlıklar ve metin satırları olarak okur."""
+    """Read XLSX or CSV headers and convert worksheet cells to text rows."""
     ext = os.path.splitext(file_path)[1].lower()
     matrix: list[list[str]] = []
 
@@ -322,13 +319,13 @@ def read_raw_spreadsheet(file_path: str) -> tuple[list[str], list[list[str]]]:
 
 
 def guess_column_mapping(headers: list[str]) -> dict[str, int]:
-    """Dosya sütun başlıklarını Lumina alanlarıyla otomatik eşleştirir (bulunamayanlar -1 döner)."""
+    """Match spreadsheet headers to Lumina fields; use -1 for an unmatched field."""
     mapping = {field: -1 for field in IMPORT_FIELDS}
     used_indices = set()
 
     norm_headers = [re.sub(r"[\s_\-]+", " ", h.strip().lower()).strip(" *:") for h in headers]
 
-    # 1. Tam eşleşme geçişi
+    # 1. Match exact words first.
     for field in IMPORT_FIELDS:
         synonyms = HEADER_SYNONYMS[field]
         for idx, nh in enumerate(norm_headers):
@@ -339,7 +336,7 @@ def guess_column_mapping(headers: list[str]) -> dict[str, int]:
                 used_indices.add(idx)
                 break
 
-    # 2. Alt-kelime (kısmi) eşleşme geçişi
+    # 2. Try partial word matches.
     for field in IMPORT_FIELDS:
         if mapping[field] >= 0:
             continue
@@ -389,7 +386,7 @@ def build_existing_book_index(settings) -> dict:
 
 
 def validate_preview_row(row_dict: dict, existing_index: dict, settings) -> dict:
-    """Tek bir önizleme satırının hedef işlemini (Yeni / Güncelleme / Hatalı) ve hatalarını günceller."""
+    """Resolve the target record, normalize the values, and report validation errors."""
     title = clean_cell_text(row_dict.get("title", ""))
     author = clean_cell_text(row_dict.get("author", ""))
     candidates = [
@@ -428,7 +425,7 @@ def validate_preview_row(row_dict: dict, existing_index: dict, settings) -> dict
     row_dict["current_page"] = cur
     row_dict["status"] = status
 
-    # Doğrulama kontrolleri
+    # Validation
     raw_date = normalize_imported_date_str(row_dict.get("finished_date", ""))
     is_date_ok, date_err_code, norm_date = settings.validate_finished_date(raw_date)
     if is_date_ok:
@@ -480,7 +477,7 @@ def transform_raw_rows(
     existing_index: dict,
     settings,
 ) -> list[dict]:
-    """Ham tablo satırlarını seçili sütun eşleştirmesine göre önizleme satırlarına dönüştürür."""
+    """Build editable preview rows from data using the selected column mapping."""
     def _pick(raw_r: list[str], field: str) -> str:
         idx = mapping.get(field, -1)
         if 0 <= idx < len(raw_r):
@@ -499,7 +496,7 @@ def transform_raw_rows(
 
         rlist = clean_cell_text(_pick(raw_r, "reading_list"))
         if "," in rlist:
-            # Goodreads çoklu raf formatında ilk rafı al
+            # Use the first shelf from Goodreads' comma-separated shelf list.
             rlist = clean_cell_text(rlist.split(",")[0])
 
         fdate = normalize_imported_date_str(_pick(raw_r, "finished_date"))
@@ -528,7 +525,7 @@ def transform_raw_rows(
 
 
 def commit_import_rows(settings, preview_rows: list[dict]) -> dict[str, int]:
-    """Kullanıcının önizleme tablosunda onayladığı satırları kalıcı olarak arşive işler."""
+    """Persist approved preview rows as a single archive update."""
     original_data = settings.data
     settings.data = deepcopy(original_data)
     committed = False
@@ -605,7 +602,7 @@ def _apply_import_rows(settings, preview_rows: list[dict]) -> dict[str, int]:
                 finished_date=row["finished_date"],
                 autosave=False,
             )
-            # Aynı dosyada tekrar eden satırların mükerrer eklenmemesi için indeksi güncelle
+            # Index inserts to prevent duplicate rows from accidentally overwriting an existing entry.
             existing_index.setdefault(search_key(row["title"]), []).append({
                 **new_item, "kind": "physical", "ref": new_item["id"],
             })

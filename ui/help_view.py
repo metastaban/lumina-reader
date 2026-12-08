@@ -3,12 +3,13 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QCursor
 from PySide6.QtCore import Qt, Signal
+from ui.theme import set_style, set_icon_label
 from config.i18n import t
 from ui.components import load_svg_icon, load_brand_pixmap
 
 
 class HelpView(QWidget):
-    """Yeni kullanıcılar için adım adım rehber ve kısayollar içeren yardım ekranı."""
+    """Getting-started guide and keyboard shortcuts."""
     back_to_library = Signal()
 
     def __init__(self):
@@ -21,7 +22,7 @@ class HelpView(QWidget):
     def _make_divider() -> QFrame:
         line = QFrame()
         line.setFixedHeight(1)
-        line.setStyleSheet("background-color: rgba(255, 255, 255, 0.05);")
+        set_style(line, "background-color: rgba(255, 255, 255, 0.05);")
         return line
 
     def _track_label(self, label: QLabel, i18n_key: str) -> QLabel:
@@ -41,12 +42,12 @@ class HelpView(QWidget):
         ico_box = QLabel()
         ico_box.setFixedSize(28, 28)
         ico_box.setAlignment(Qt.AlignCenter)
-        ico_box.setStyleSheet(
+        set_style(ico_box,
             "background-color: rgba(59, 130, 246, 0.14); "
             "border: 1px solid rgba(59, 130, 246, 0.25); "
             "border-radius: 7px;"
         )
-        ico_box.setPixmap(load_svg_icon(icon_name, "#60A5FA", 15).pixmap(15, 15))
+        set_icon_label(ico_box, load_svg_icon(icon_name, "#60A5FA", 15), 15)
 
         lbl_sec = QLabel(t(title_key))
         lbl_sec.setObjectName("SettingsSectionTitle")
@@ -65,12 +66,12 @@ class HelpView(QWidget):
             item_col.setSpacing(4)
 
             lbl_t = QLabel(t(item_t_key))
-            lbl_t.setStyleSheet("font-size: 13.5px; font-weight: 600; color: #F1F5F9;")
+            set_style(lbl_t, "font-size: 13.5px; font-weight: 600; color: #F1F5F9;")
             self._track_label(lbl_t, item_t_key)
 
             lbl_d = QLabel(t(item_d_key))
             lbl_d.setWordWrap(True)
-            lbl_d.setStyleSheet("font-size: 12.5px; color: #94A3B8; line-height: 1.45;")
+            set_style(lbl_d, "font-size: 12.5px; color: #94A3B8; line-height: 1.45;")
             self._track_label(lbl_d, item_d_key)
 
             item_col.addWidget(lbl_t)
@@ -84,29 +85,13 @@ class HelpView(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        # Üst Bar
-        top_bar = QFrame()
-        top_bar.setObjectName("ReaderTopBar")
-        top_bar.setFixedHeight(56)
-        tb = QHBoxLayout(top_bar)
-        tb.setContentsMargins(24, 0, 24, 0)
-
-        self.btn_back = QPushButton(f" {t('help.back')}")
-        self.btn_back.setIcon(load_svg_icon("chevron-left", "#E4E6EB", 16))
-        self.btn_back.setObjectName("GhostBtn")
-        self.btn_back.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_back.clicked.connect(self.back_to_library.emit)
-
-        tb.addWidget(self.btn_back)
-        tb.addStretch()
-
-        # Kaydırılabilir İçerik
+        # Toolbar
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setObjectName("LibraryScroll")
 
         outer = QWidget()
-        outer.setStyleSheet("background: transparent;")
+        set_style(outer, "background: transparent;")
         outer_layout = QHBoxLayout(outer)
         outer_layout.setContentsMargins(32, 28, 32, 44)
 
@@ -116,7 +101,7 @@ class HelpView(QWidget):
         col_layout.setContentsMargins(0, 0, 0, 0)
         col_layout.setSpacing(20)
 
-        # Karşılama Başlığı
+        # Welcome header
         hero_banner = QFrame()
         hero_banner.setObjectName("HeroContinueCard")
         hb_layout = QHBoxLayout(hero_banner)
@@ -125,7 +110,7 @@ class HelpView(QWidget):
 
         logo_wrap = QFrame()
         logo_wrap.setFixedSize(52, 52)
-        logo_wrap.setStyleSheet(
+        set_style(logo_wrap,
             "background-color: #141824; "
             "border: 1px solid rgba(59, 130, 246, 0.30); "
             "border-radius: 13px;"
@@ -138,18 +123,18 @@ class HelpView(QWidget):
         if not brand_px.isNull():
             lbl_logo.setPixmap(brand_px)
         else:
-            lbl_logo.setPixmap(load_svg_icon("info", "#60A5FA", 24).pixmap(24, 24))
+            set_icon_label(lbl_logo, load_svg_icon("info", "#60A5FA", 24), 24)
         lw_layout.addWidget(lbl_logo)
 
         title_col = QVBoxLayout()
         title_col.setSpacing(4)
         self.lbl_title = QLabel(t("help.title"))
-        self.lbl_title.setStyleSheet("font-size: 22px; font-weight: 700; color: #F8FAFC; letter-spacing: -0.3px;")
+        self.lbl_title.setObjectName("EditorialTitle")
         self._track_label(self.lbl_title, "help.title")
 
         self.lbl_subtitle = QLabel(t("help.subtitle"))
         self.lbl_subtitle.setWordWrap(True)
-        self.lbl_subtitle.setStyleSheet("font-size: 13px; color: #94A3B8;")
+        self.lbl_subtitle.setObjectName("PageDescription")
         self._track_label(self.lbl_subtitle, "help.subtitle")
 
         title_col.addWidget(self.lbl_title)
@@ -159,7 +144,7 @@ class HelpView(QWidget):
         hb_layout.addLayout(title_col, 1)
         col_layout.addWidget(hero_banner)
 
-        # Bölüm 1: Kütüphane
+        # Section 1: Library
         col_layout.addWidget(self._build_guide_card(
             "folder-plus",
             "help.sec.library.title",
@@ -170,7 +155,7 @@ class HelpView(QWidget):
             ]
         ))
 
-        # Bölüm 2: Okuyucu ve Gezinme
+        # Section 2: Reader and navigation
         col_layout.addWidget(self._build_guide_card(
             "book-open",
             "help.sec.reader.title",
@@ -181,7 +166,7 @@ class HelpView(QWidget):
             ]
         ))
 
-        # Bölüm 3: Vurgular, Notlar ve Yer İmleri
+        # Section 3: Highlights, notes, and bookmarks
         col_layout.addWidget(self._build_guide_card(
             "edit",
             "help.sec.notes.title",
@@ -191,7 +176,7 @@ class HelpView(QWidget):
             ]
         ))
 
-        # Bölüm 4: Sesli Okuma (TTS)
+        # Section 4: Read aloud
         col_layout.addWidget(self._build_guide_card(
             "headphones",
             "help.sec.tts.title",
@@ -201,7 +186,7 @@ class HelpView(QWidget):
             ]
         ))
 
-        # Bölüm 5: Klavye Kısayolları
+        # Section 5: Keyboard shortcuts
         sc_card = QFrame()
         sc_card.setObjectName("SettingsCard")
         sc_layout = QVBoxLayout(sc_card)
@@ -213,12 +198,12 @@ class HelpView(QWidget):
         sc_ico = QLabel()
         sc_ico.setFixedSize(28, 28)
         sc_ico.setAlignment(Qt.AlignCenter)
-        sc_ico.setStyleSheet(
+        set_style(sc_ico,
             "background-color: rgba(59, 130, 246, 0.14); "
             "border: 1px solid rgba(59, 130, 246, 0.25); "
             "border-radius: 7px;"
         )
-        sc_ico.setPixmap(load_svg_icon("sliders", "#60A5FA", 15).pixmap(15, 15))
+        set_icon_label(sc_ico, load_svg_icon("sliders", "#60A5FA", 15), 15)
 
         lbl_sc_title = QLabel(t("help.sec.shortcuts.title"))
         lbl_sc_title.setObjectName("SettingsSectionTitle")
@@ -247,9 +232,9 @@ class HelpView(QWidget):
             row = QHBoxLayout()
             row.setContentsMargins(0, 3, 0, 3)
             lbl_action = QLabel(t(key))
-            lbl_action.setStyleSheet("font-size: 13px; color: #E2E8F0;")
+            set_style(lbl_action, "font-size: 13px; color: #E2E8F0;")
             lbl_key = QLabel(combo_str)
-            lbl_key.setStyleSheet("""
+            set_style(lbl_key, """
                 background-color: #090A0F;
                 color: #93C5FD;
                 border: 1px solid rgba(255, 255, 255, 0.10);
@@ -274,11 +259,9 @@ class HelpView(QWidget):
         outer_layout.addStretch()
 
         scroll.setWidget(outer)
-        root.addWidget(top_bar)
         root.addWidget(scroll, 1)
 
     def retranslate_ui(self):
-        self.btn_back.setText(f" {t('help.back')}")
         for lbl, key in self._translatable_labels:
             lbl.setText(t(key))
         for lbl_action, key in self._shortcut_rows:

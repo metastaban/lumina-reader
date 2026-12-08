@@ -1,20 +1,21 @@
 import os
 from datetime import datetime, date, timedelta
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame,
+    QWidget, QVBoxLayout, QHBoxLayout, QBoxLayout, QLabel, QPushButton, QFrame,
     QScrollArea, QGridLayout, QDialog, QSpinBox, QProgressBar, QToolTip
 )
 from PySide6.QtGui import (
     QPainter, QPen, QColor, QFont, QCursor, QLinearGradient
 )
 from PySide6.QtCore import Qt, Signal, QRectF
+from ui.theme import font_family, ink, set_style, set_icon_label
 from config.i18n import t
 from ui.components import load_svg_icon, ModernComboBox, SegmentedControl
 from ui.book_card import BookCard
 
 
 class YearlyGoalDialog(QDialog):
-    """Yıllık kitap okuma hedefini belirleme penceresi."""
+    """Edit the annual reading goal."""
 
     def __init__(self, current_goal: int, parent=None):
         super().__init__(parent)
@@ -31,14 +32,14 @@ class YearlyGoalDialog(QDialog):
         ico = QLabel()
         ico.setFixedSize(30, 30)
         ico.setAlignment(Qt.AlignCenter)
-        ico.setStyleSheet(
+        set_style(ico,
             "background-color: rgba(59, 130, 246, 0.14); "
             "border: 1px solid rgba(59, 130, 246, 0.25); border-radius: 8px;"
         )
-        ico.setPixmap(load_svg_icon("bar-chart", "#60A5FA", 15).pixmap(15, 15))
+        set_icon_label(ico, load_svg_icon("bar-chart", "#60A5FA", 15), 15)
 
         lbl_title = QLabel(t("stats.goal.dialog_title"))
-        lbl_title.setStyleSheet("font-size: 16px; font-weight: 700; color: #FAFAFA;")
+        set_style(lbl_title, "font-size: 16px; font-weight: 700; color: #FAFAFA;")
         hdr_row.addWidget(ico)
         hdr_row.addWidget(lbl_title)
         hdr_row.addStretch()
@@ -46,14 +47,14 @@ class YearlyGoalDialog(QDialog):
 
         lbl_desc = QLabel(t("stats.goal.dialog_desc"))
         lbl_desc.setWordWrap(True)
-        lbl_desc.setStyleSheet("font-size: 12.5px; color: #94A3B8;")
+        set_style(lbl_desc, "font-size: 12.5px; color: #94A3B8;")
         layout.addWidget(lbl_desc)
 
         self.spn_goal = QSpinBox()
         self.spn_goal.setRange(1, 1000)
         self.spn_goal.setValue(max(1, int(current_goal or 24)))
         self.spn_goal.setAlignment(Qt.AlignCenter)
-        self.spn_goal.setStyleSheet("""
+        set_style(self.spn_goal, """
             QSpinBox {
                 background-color: #090A0F;
                 color: #F8FAFC;
@@ -94,7 +95,7 @@ class YearlyGoalDialog(QDialog):
 
 
 class _KpiCard(QFrame):
-    """Üst satırdaki 4'lü özet metrik kartı."""
+    """Summary card for one lifetime metric."""
 
     def __init__(self, icon_name: str, accent_hex: str, parent=None):
         super().__init__(parent)
@@ -109,7 +110,7 @@ class _KpiCard(QFrame):
         top_row.setSpacing(8)
 
         self.lbl_title = QLabel("")
-        self.lbl_title.setStyleSheet(
+        set_style(self.lbl_title,
             "color: #94A3B8; font-size: 11px; font-weight: 700; letter-spacing: 0.7px;"
         )
 
@@ -117,25 +118,25 @@ class _KpiCard(QFrame):
         ico_box.setFixedSize(28, 28)
         ico_box.setAlignment(Qt.AlignCenter)
         c = QColor(accent_hex)
-        ico_box.setStyleSheet(
+        set_style(ico_box,
             f"background-color: rgba({c.red()}, {c.green()}, {c.blue()}, 0.14); "
             f"border: 1px solid rgba({c.red()}, {c.green()}, {c.blue()}, 0.28); "
             f"border-radius: 7px;"
         )
-        ico_box.setPixmap(load_svg_icon(icon_name, accent_hex, 14).pixmap(14, 14))
+        set_icon_label(ico_box, load_svg_icon(icon_name, accent_hex, 14), 14)
 
         top_row.addWidget(self.lbl_title)
         top_row.addStretch()
         top_row.addWidget(ico_box)
 
         self.lbl_value = QLabel("0")
-        self.lbl_value.setStyleSheet(
+        set_style(self.lbl_value,
             "color: #F8FAFC; font-size: 26px; font-weight: 700; letter-spacing: -0.5px;"
         )
 
         self.lbl_sub = QLabel("")
         self.lbl_sub.setWordWrap(True)
-        self.lbl_sub.setStyleSheet("color: #64748B; font-size: 11.5px; font-weight: 500;")
+        set_style(self.lbl_sub, "color: #64748B; font-size: 11.5px; font-weight: 500;")
 
         layout.addLayout(top_row)
         layout.addWidget(self.lbl_value)
@@ -148,7 +149,7 @@ class _KpiCard(QFrame):
 
 
 class GoalGaugeWidget(QWidget):
-    """Yıllık okuma hedefini dairesel ilerleme halkasıyla çizen bileşen."""
+    """Circular progress indicator for the annual reading goal."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -173,24 +174,24 @@ class GoalGaugeWidget(QWidget):
         rect = QRectF(cx - side / 2.0, cy - side / 2.0, side, side)
         thickness = 13.0
 
-        # Arka iz halkası
+        # Background ring
         track_pen = QPen(QColor(255, 255, 255, 18), thickness, Qt.SolidLine, Qt.RoundCap)
         painter.setPen(track_pen)
         painter.drawEllipse(rect)
 
         ratio = min(1.0, self._done / float(self._goal))
         if ratio > 0:
-            arc_color = QColor("#34D399") if ratio >= 1.0 else QColor("#3B82F6")
+            arc_color = ink("#34D399") if ratio >= 1.0 else ink("#3B82F6")
             prog_pen = QPen(arc_color, thickness, Qt.SolidLine, Qt.RoundCap)
             painter.setPen(prog_pen)
             start_angle = 90 * 16
             span_angle = -int(round(ratio * 360 * 16))
             painter.drawArc(rect, start_angle, span_angle)
 
-        # Merkez metinleri
+        # Center labels
         pct = int(round((self._done / float(self._goal)) * 100))
-        painter.setPen(QColor("#F8FAFC"))
-        f_big = QFont("Segoe UI Variable", 22, QFont.Bold)
+        painter.setPen(ink("#F8FAFC"))
+        f_big = QFont(font_family(), 22, QFont.Bold)
         painter.setFont(f_big)
         painter.drawText(
             QRectF(rect.left(), cy - 28, rect.width(), 34),
@@ -198,8 +199,8 @@ class GoalGaugeWidget(QWidget):
             str(self._done),
         )
 
-        painter.setPen(QColor("#94A3B8"))
-        f_sub = QFont("Segoe UI Variable", 9, QFont.DemiBold)
+        painter.setPen(ink("#94A3B8"))
+        f_sub = QFont(font_family(), 9, QFont.DemiBold)
         painter.setFont(f_sub)
         painter.drawText(
             QRectF(rect.left(), cy + 6, rect.width(), 20),
@@ -207,9 +208,9 @@ class GoalGaugeWidget(QWidget):
             self._sub_label,
         )
 
-        pill_col = QColor("#34D399") if ratio >= 1.0 else QColor("#60A5FA")
+        pill_col = ink("#34D399") if ratio >= 1.0 else ink("#60A5FA")
         painter.setPen(pill_col)
-        f_pct = QFont("Segoe UI Variable", 9, QFont.Bold)
+        f_pct = QFont(font_family(), 9, QFont.Bold)
         painter.setFont(f_pct)
         painter.drawText(
             QRectF(rect.left(), cy + 26, rect.width(), 18),
@@ -220,7 +221,7 @@ class GoalGaugeWidget(QWidget):
 
 
 class MonthlyBarChartWidget(QWidget):
-    """12 aylık okunan sayfa veya bitirilen kitap sayısını çizen etkileşimli sütun grafiği."""
+    """Interactive monthly chart for pages or books read."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -239,6 +240,10 @@ class MonthlyBarChartWidget(QWidget):
         self._year = year
         self._mode = mode
         self._hover_idx = -1
+        self.setAccessibleName(t(f"stats.monthly.mode_{mode}"))
+        self.setAccessibleDescription("; ".join(
+            f"{label}: {value}" for label, value in zip(self._labels, self._values)
+        ))
         self.update()
 
     def mouseMoveEvent(self, event):
@@ -284,9 +289,9 @@ class MonthlyBarChartWidget(QWidget):
         max_val = max(self._values) if any(self._values) else 0
         nice_max = max(4, int(max_val * 1.15) if max_val > 0 else (100 if self._mode == "pages" else 5))
 
-        # Yatay kılavuz çizgileri ve Y ekseni değerleri
+        # Horizontal grid lines and vertical-axis labels
         grid_pen = QPen(QColor(255, 255, 255, 14), 1.0, Qt.DashLine)
-        lbl_font = QFont("Segoe UI Variable", 8)
+        lbl_font = QFont(font_family(), 8)
         painter.setFont(lbl_font)
 
         for step in range(4):
@@ -296,14 +301,14 @@ class MonthlyBarChartWidget(QWidget):
             painter.drawLine(int(left_pad), int(y), int(w - right_pad), int(y))
 
             y_val = int(round(nice_max * ratio))
-            painter.setPen(QColor("#64748B"))
+            painter.setPen(ink("#64748B"))
             painter.drawText(
                 QRectF(0, y - 9, left_pad - 8, 18),
                 Qt.AlignRight | Qt.AlignVCenter,
                 str(y_val),
             )
 
-        # Sütunlar
+        # Columns
         slot_w = plot_w / 12.0
         bar_w = max(10.0, min(30.0, slot_w * 0.56))
         self._bar_rects = []
@@ -313,7 +318,7 @@ class MonthlyBarChartWidget(QWidget):
             cx = left_pad + slot_w * (i + 0.5)
             bx = cx - bar_w / 2.0
 
-            # Arka sütun yuvası
+            # Bar track
             bg_rect = QRectF(bx, top_pad, bar_w, plot_h)
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(255, 255, 255, 7 if i != self._hover_idx else 15))
@@ -326,18 +331,18 @@ class MonthlyBarChartWidget(QWidget):
 
                 grad = QLinearGradient(0, by, 0, top_pad + plot_h)
                 if self._mode == "books":
-                    grad.setColorAt(0.0, QColor("#34D399" if i != self._hover_idx else "#6EE7B7"))
-                    grad.setColorAt(1.0, QColor("#059669"))
+                    grad.setColorAt(0.0, ink("#34D399" if i != self._hover_idx else "#6EE7B7"))
+                    grad.setColorAt(1.0, ink("#059669"))
                 else:
-                    grad.setColorAt(0.0, QColor("#60A5FA" if i != self._hover_idx else "#93C5FD"))
-                    grad.setColorAt(1.0, QColor("#2563EB"))
+                    grad.setColorAt(0.0, ink("#60A5FA" if i != self._hover_idx else "#93C5FD"))
+                    grad.setColorAt(1.0, ink("#2563EB"))
 
                 painter.setBrush(grad)
                 painter.drawRoundedRect(b_rect, 5.0, 5.0)
 
-                # Değer etiketi (sütun üstünde)
-                painter.setPen(QColor("#E2E8F0" if i == self._hover_idx else "#94A3B8"))
-                val_font = QFont("Segoe UI Variable", 8, QFont.DemiBold)
+                # Value label above the bar
+                painter.setPen(ink("#E2E8F0" if i == self._hover_idx else "#94A3B8"))
+                val_font = QFont(font_family(), 8, QFont.DemiBold)
                 painter.setFont(val_font)
                 painter.drawText(
                     QRectF(cx - slot_w / 2.0, by - 17, slot_w, 15),
@@ -349,9 +354,9 @@ class MonthlyBarChartWidget(QWidget):
 
             self._bar_rects.append(b_rect)
 
-            # Ay adı (X ekseni)
-            painter.setPen(QColor("#F8FAFC" if i == self._hover_idx else "#94A3B8"))
-            m_font = QFont("Segoe UI Variable", 8, QFont.DemiBold if i == self._hover_idx else QFont.Normal)
+            # Month label on the horizontal axis
+            painter.setPen(ink("#F8FAFC" if i == self._hover_idx else "#94A3B8"))
+            m_font = QFont(font_family(), 8, QFont.DemiBold if i == self._hover_idx else QFont.Normal)
             painter.setFont(m_font)
             painter.drawText(
                 QRectF(cx - slot_w / 2.0, top_pad + plot_h + 6, slot_w, 18),
@@ -363,7 +368,7 @@ class MonthlyBarChartWidget(QWidget):
 
 
 class DonutChartWidget(QWidget):
-    """Açıklama (legend) satırlarıyla birlikte çok parçalı halka (donut) grafik bileşeni."""
+    """Donut chart with a text legend."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -390,7 +395,7 @@ class DonutChartWidget(QWidget):
 
         total = sum(max(0, int(s[1])) for s in self._slices)
 
-        # Arka iz
+        # Background ring
         painter.setPen(QPen(QColor(255, 255, 255, 16), thickness, Qt.SolidLine, Qt.FlatCap))
         painter.drawEllipse(ring_rect)
 
@@ -407,9 +412,9 @@ class DonutChartWidget(QWidget):
                 painter.drawArc(ring_rect, cur_angle_16, -draw_span)
                 cur_angle_16 -= span_16
 
-        # Halka merkezi toplamı
-        painter.setPen(QColor("#F8FAFC"))
-        f_num = QFont("Segoe UI Variable", 17, QFont.Bold)
+        # Total at the center of the ring
+        painter.setPen(ink("#F8FAFC"))
+        f_num = QFont(font_family(), 17, QFont.Bold)
         painter.setFont(f_num)
         painter.drawText(
             QRectF(rx, ring_rect.center().y() - 20, ring_size, 24),
@@ -417,8 +422,8 @@ class DonutChartWidget(QWidget):
             str(total),
         )
 
-        painter.setPen(QColor("#64748B"))
-        f_lbl = QFont("Segoe UI Variable", 8, QFont.DemiBold)
+        painter.setPen(ink("#64748B"))
+        f_lbl = QFont(font_family(), 8, QFont.DemiBold)
         painter.setFont(f_lbl)
         painter.drawText(
             QRectF(rx, ring_rect.center().y() + 4, ring_size, 16),
@@ -426,7 +431,7 @@ class DonutChartWidget(QWidget):
             self._center_label,
         )
 
-        # Sağ taraf açıklama (legend) listesi
+        # Chart legend
         leg_x = rx + ring_size + 26.0
         leg_w = max(80.0, w - leg_x - 8.0)
         row_h = 28.0
@@ -440,8 +445,8 @@ class DonutChartWidget(QWidget):
             painter.setBrush(QColor(col_hex))
             painter.drawRoundedRect(QRectF(leg_x, y + 6, 10, 10), 3.0, 3.0)
 
-            painter.setPen(QColor("#CBD5E1"))
-            f_item = QFont("Segoe UI Variable", 9, QFont.Medium)
+            painter.setPen(ink("#CBD5E1"))
+            f_item = QFont(font_family(), 9, QFont.Medium)
             painter.setFont(f_item)
             painter.drawText(
                 QRectF(leg_x + 18, y, leg_w - 80, 22),
@@ -449,8 +454,8 @@ class DonutChartWidget(QWidget):
                 label,
             )
 
-            painter.setPen(QColor("#F8FAFC"))
-            f_val = QFont("Segoe UI Variable", 9, QFont.Bold)
+            painter.setPen(ink("#F8FAFC"))
+            f_val = QFont(font_family(), 9, QFont.Bold)
             painter.setFont(f_val)
             painter.drawText(
                 QRectF(leg_x + leg_w - 76, y, 76, 22),
@@ -462,7 +467,7 @@ class DonutChartWidget(QWidget):
 
 
 class StatsView(QWidget):
-    """Kişisel okuma alışkanlıklarını, yıllık hedefleri ve arşiv grafiklerini gösteren ekran."""
+    """Reading activity, annual goals, and archive breakdowns."""
     back_to_library = Signal()
     open_archive_requested = Signal()
 
@@ -480,42 +485,7 @@ class StatsView(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        # Üst Navigasyon Barı (Kütüphane / Kitap Arşivi / İstatistikler)
-        top_bar = QFrame()
-        top_bar.setObjectName("ReaderTopBar")
-        top_bar.setFixedHeight(56)
-        tb = QHBoxLayout(top_bar)
-        tb.setContentsMargins(24, 0, 24, 0)
-        tb.setSpacing(10)
-
-        nav_cluster = QFrame()
-        nav_cluster.setObjectName("TopBarToolCluster")
-        nc_lay = QHBoxLayout(nav_cluster)
-        nc_lay.setContentsMargins(4, 4, 4, 4)
-        nc_lay.setSpacing(4)
-
-        self.btn_nav_library = QPushButton(f" {t('nav.library')}")
-        self.btn_nav_library.setIcon(load_svg_icon("library", "#94A3B8", 14))
-        self.btn_nav_library.setObjectName("ClusterBtn")
-        self.btn_nav_library.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_nav_library.clicked.connect(self.back_to_library.emit)
-
-        self.btn_nav_archive = QPushButton(f" {t('sidebar.book_archive')}")
-        self.btn_nav_archive.setIcon(load_svg_icon("archive", "#94A3B8", 14))
-        self.btn_nav_archive.setObjectName("ClusterBtn")
-        self.btn_nav_archive.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_nav_archive.clicked.connect(self.open_archive_requested.emit)
-
-        self.btn_nav_stats = QPushButton(f" {t('sidebar.statistics')}")
-        self.btn_nav_stats.setIcon(load_svg_icon("bar-chart", "#60A5FA", 14))
-        self.btn_nav_stats.setObjectName("ClusterBtn")
-        self.btn_nav_stats.setCheckable(True)
-        self.btn_nav_stats.setChecked(True)
-
-        nc_lay.addWidget(self.btn_nav_library)
-        nc_lay.addWidget(self.btn_nav_archive)
-        nc_lay.addWidget(self.btn_nav_stats)
-
+        # Primary navigation
         self.cmb_year = ModernComboBox()
         self.cmb_year.setFixedWidth(135)
         self.cmb_year.currentIndexChanged.connect(self._on_year_changed)
@@ -526,54 +496,61 @@ class StatsView(QWidget):
         self.btn_goal.setCursor(QCursor(Qt.PointingHandCursor))
         self.btn_goal.clicked.connect(self._open_goal_dialog)
 
-        tb.addWidget(nav_cluster)
-        tb.addStretch()
-        tb.addWidget(self.cmb_year)
-        tb.addWidget(self.btn_goal)
 
-        # Kaydırılabilir Ana Gövde
+        # Scrollable content
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setObjectName("LibraryScroll")
 
         content = QWidget()
-        content.setStyleSheet("background: transparent;")
+        set_style(content, "background: transparent;")
         c_layout = QVBoxLayout(content)
         c_layout.setContentsMargins(32, 24, 32, 38)
         c_layout.setSpacing(20)
 
-        # Başlık
+        # Heading
         hdr_col = QVBoxLayout()
         hdr_col.setSpacing(3)
         self.lbl_title = QLabel(t("stats.title"))
-        self.lbl_title.setStyleSheet("font-size: 25px; font-weight: 700; color: #F8FAFC; letter-spacing: -0.4px;")
+        self.lbl_title.setObjectName("EditorialTitle")
         self.lbl_subtitle = QLabel(t("stats.subtitle"))
-        self.lbl_subtitle.setStyleSheet("font-size: 13px; color: #64748B;")
+        self.lbl_subtitle.setObjectName("PageDescription")
         hdr_col.addWidget(self.lbl_title)
         hdr_col.addWidget(self.lbl_subtitle)
         c_layout.addLayout(hdr_col)
 
-        # 1. Satır: 4'lü KPI Kartları
-        kpi_grid = QGridLayout()
+        # 1. Four KPI cards
+        kpi_grid = self.kpi_grid = QGridLayout()
         kpi_grid.setSpacing(16)
         self.kpi_books = _KpiCard("check-circle", "#34D399")
         self.kpi_pages = _KpiCard("book-open", "#60A5FA")
         self.kpi_streak = _KpiCard("star-filled", "#FBBF24")
         self.kpi_time = _KpiCard("clock", "#A78BFA")
 
-        kpi_grid.addWidget(self.kpi_books, 0, 0)
-        kpi_grid.addWidget(self.kpi_pages, 0, 1)
-        kpi_grid.addWidget(self.kpi_streak, 0, 2)
-        kpi_grid.addWidget(self.kpi_time, 0, 3)
+        self.kpi_cards = (self.kpi_books, self.kpi_pages, self.kpi_streak, self.kpi_time)
+        self._compact = None
+        self.all_time = QLabel(t("stats.all_time"))
+        self.all_time.setObjectName("SettingsSectionTitle")
+        c_layout.addWidget(self.all_time)
         c_layout.addLayout(kpi_grid)
+        period = QHBoxLayout()
+        self.year_section = QLabel(t("stats.year_section"))
+        self.year_section.setObjectName("SettingsSectionTitle")
+        period.addWidget(self.year_section, 1)
+        period.addWidget(self.cmb_year)
+        period.addWidget(self.btn_goal)
+        c_layout.addLayout(period)
+        self.year_summary = QLabel()
+        self.year_summary.setObjectName("PageDescription")
+        c_layout.addWidget(self.year_summary)
 
-        # 2. Satır: Yıllık Hedef Halkası (Sol) + 12 Aylık Sütun Grafiği (Sağ)
-        mid_row = QHBoxLayout()
+        # 2. Annual goal and 12-month bar chart
+        mid_row = self.annual_charts = QHBoxLayout()
         mid_row.setSpacing(16)
 
         goal_card = QFrame()
         goal_card.setObjectName("SettingsCard")
-        goal_card.setFixedWidth(320)
+        goal_card.setMinimumWidth(210)
         gc_layout = QVBoxLayout(goal_card)
         gc_layout.setContentsMargins(20, 18, 20, 18)
         gc_layout.setSpacing(10)
@@ -584,7 +561,7 @@ class StatsView(QWidget):
         self.lbl_goal_msg = QLabel("")
         self.lbl_goal_msg.setWordWrap(True)
         self.lbl_goal_msg.setAlignment(Qt.AlignCenter)
-        self.lbl_goal_msg.setStyleSheet("color: #94A3B8; font-size: 12px;")
+        set_style(self.lbl_goal_msg, "color: #94A3B8; font-size: 12px;")
 
         gc_layout.addWidget(self.lbl_goal_sec)
         gc_layout.addWidget(self.goal_gauge, 1)
@@ -619,8 +596,8 @@ class StatsView(QWidget):
         mid_row.addWidget(monthly_card, 1)
         c_layout.addLayout(mid_row)
 
-        # 3. Satır: Format Dağılımı + Durum Dağılımı (2 Donut Kart)
-        donut_row = QHBoxLayout()
+        # 3. Format and status breakdowns
+        donut_row = self.breakdown_charts = QHBoxLayout()
         donut_row.setSpacing(16)
 
         fmt_card = QFrame()
@@ -647,9 +624,12 @@ class StatsView(QWidget):
 
         donut_row.addWidget(fmt_card, 1)
         donut_row.addWidget(st_card, 1)
+        self.breakdown = QLabel(t("stats.breakdown"))
+        self.breakdown.setObjectName("SettingsSectionTitle")
+        c_layout.addWidget(self.breakdown)
         c_layout.addLayout(donut_row)
 
-        # 4. Satır: Okuma Listeleri & Hedef İlerlemesi
+        # 4. Reading lists and progress
         lists_card = QFrame()
         lists_card.setObjectName("SettingsCard")
         lc_lay = QVBoxLayout(lists_card)
@@ -668,11 +648,29 @@ class StatsView(QWidget):
         c_layout.addStretch()
 
         scroll.setWidget(content)
-        root.addWidget(top_bar)
         root.addWidget(scroll, 1)
+        self._reflow()
+
+    def _reflow(self):
+        compact = self.width() < 1040
+        if self._compact == compact:
+            return
+        self._compact = compact
+        columns = 2 if compact else 4
+        for index, card in enumerate(self.kpi_cards):
+            self.kpi_grid.removeWidget(card)
+            row, column = divmod(index, columns)
+            self.kpi_grid.addWidget(card, row, column)
+        direction = QBoxLayout.TopToBottom if compact else QBoxLayout.LeftToRight
+        self.annual_charts.setDirection(direction)
+        self.breakdown_charts.setDirection(direction)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._reflow()
 
     # =========================================================================
-    # VERİ ANALİZİ VE HESAPLAMALAR
+    # Data aggregation
     # =========================================================================
     @staticmethod
     def _parse_finished_year_month(date_str: str):
@@ -807,7 +805,7 @@ class StatsView(QWidget):
         self._sync_year_combo(available_years)
         yr = self._selected_year
 
-        # Genel Arşiv Metrikleri
+        # Lifetime archive metrics
         total_books = len(books)
         digital_cnt = sum(1 for b in books if b["book_type"] == "digital")
         physical_cnt = sum(1 for b in books if b["book_type"] == "physical")
@@ -820,10 +818,11 @@ class StatsView(QWidget):
         total_pages_read = sum(b["current_page"] for b in books)
         pages_pct = int(round((total_pages_read / float(total_pages_catalog)) * 100)) if total_pages_catalog > 0 else 0
 
-        # Günlükler & Seri (Streak) & Süre
+        # Logs, streaks, and reading time
         all_active_days = set()
         year_active_days = set()
         total_seconds = 0
+        total_logged_pages = 0
         monthly_pages = [0] * 12
 
         for lg in logs:
@@ -831,6 +830,7 @@ class StatsView(QWidget):
             pg = max(0, int(lg.get("pages", 0)))
             sc = max(0, int(lg.get("seconds", 0)))
             total_seconds += sc
+            total_logged_pages += pg
             if pg > 0 or sc >= 30:
                 all_active_days.add(d_str)
                 if d_str.startswith(f"{yr}-"):
@@ -845,7 +845,7 @@ class StatsView(QWidget):
 
         active_streak, best_streak = self._compute_streaks(all_active_days)
 
-        # Yıllık Bitirilen Kitaplar (finished_date üzerinden)
+        # Books completed in the selected year, based on their completion dates.
         monthly_books = [0] * 12
         completed_in_year = 0
         for b in books:
@@ -858,7 +858,7 @@ class StatsView(QWidget):
         self._cached_monthly_pages = monthly_pages
         self._cached_monthly_books = monthly_books
 
-        # 1. KPI Kartlarını Güncelle
+        # 1. Refresh the KPI cards.
         self.kpi_books.set_content(
             t("stats.kpi.books_title"),
             str(completed_cnt),
@@ -872,7 +872,7 @@ class StatsView(QWidget):
         self.kpi_streak.set_content(
             t("stats.kpi.streak_title"),
             t("stats.kpi.streak_val", days=active_streak),
-            t("stats.kpi.streak_sub", best=best_streak, active_days=len(year_active_days), year=yr),
+            t("stats.kpi.streak_sub", best=best_streak, active_days=len(all_active_days)),
         )
 
         tot_mins = total_seconds // 60
@@ -881,25 +881,26 @@ class StatsView(QWidget):
         self.kpi_time.set_content(
             t("stats.kpi.time_title"),
             time_val,
-            t("stats.kpi.time_sub", year=yr, year_pages=sum(monthly_pages)),
+            t("stats.kpi.time_sub", pages=total_logged_pages),
         )
+        self.year_summary.setText(t("stats.year_summary", active_days=len(year_active_days), pages=sum(monthly_pages)))
 
-        # 2. Yıllık Hedef Halkası
+        # 2. Annual goal gauge
         goal = max(1, int(self.settings.get("yearly_goal", 24)))
         self.lbl_goal_sec.setText(t("stats.goal.section", year=yr))
         self.goal_gauge.set_values(completed_in_year, goal, t("stats.goal.center_sub", goal=goal))
         if completed_in_year >= goal:
             self.lbl_goal_msg.setText(t("stats.goal.completed_msg", done=completed_in_year, year=yr))
-            self.lbl_goal_msg.setStyleSheet("color: #34D399; font-size: 12px; font-weight: 600;")
+            set_style(self.lbl_goal_msg, "color: #34D399; font-size: 12px; font-weight: 600;")
         else:
             self.lbl_goal_msg.setText(t("stats.goal.remaining_msg", rem=goal - completed_in_year, year=yr))
-            self.lbl_goal_msg.setStyleSheet("color: #94A3B8; font-size: 12px;")
+            set_style(self.lbl_goal_msg, "color: #94A3B8; font-size: 12px;")
 
-        # 3. Aylık Sütun Grafiği
+        # 3. Monthly bar chart
         self.lbl_monthly_sec.setText(t("stats.monthly.section", year=yr))
         self._refresh_monthly_chart_only()
 
-        # 4. Donut Grafikler
+        # 4. Donut charts
         self.donut_format.set_slices(
             [
                 (t("stats.format.digital"), digital_cnt, "#3B82F6"),
@@ -916,7 +917,7 @@ class StatsView(QWidget):
             t("stats.status.center"),
         )
 
-        # 5. Okuma Listeleri İlerleme Satırları
+        # 5. Reading list progress
         self._rebuild_reading_lists_progress(books)
 
     def _refresh_monthly_chart_only(self):
@@ -949,13 +950,13 @@ class StatsView(QWidget):
         non_empty = [(name, info) for name, info in grouped.items() if info["total"] > 0]
         if not non_empty:
             lbl_empty = QLabel(t("stats.lists.empty"))
-            lbl_empty.setStyleSheet("color: #64748B; font-size: 12.5px; padding: 8px 0;")
+            set_style(lbl_empty, "color: #64748B; font-size: 12.5px; padding: 8px 0;")
             self.lists_container.addWidget(lbl_empty)
             return
 
         for name, info in non_empty:
             row_card = QFrame()
-            row_card.setStyleSheet(
+            set_style(row_card,
                 "background-color: #0E1017; border: 1px solid rgba(255,255,255,0.05); border-radius: 9px;"
             )
             rl_lay = QVBoxLayout(row_card)
@@ -964,13 +965,13 @@ class StatsView(QWidget):
 
             top = QHBoxLayout()
             lbl_name = QLabel(name)
-            lbl_name.setStyleSheet("color: #F1F5F9; font-size: 13px; font-weight: 600;")
+            set_style(lbl_name, "color: #F1F5F9; font-size: 13px; font-weight: 600;")
 
             pct = int(round((info["done"] / float(info["total"])) * 100))
             lbl_meta = QLabel(
                 f"{t('stats.lists.item_meta', done=info['done'], total=info['total'], pages=info['pages'])}  •  %{pct}"
             )
-            lbl_meta.setStyleSheet("color: #94A3B8; font-size: 11.5px; font-weight: 600;")
+            set_style(lbl_meta, "color: #94A3B8; font-size: 11.5px; font-weight: 600;")
 
             top.addWidget(lbl_name)
             top.addStretch()
@@ -982,7 +983,7 @@ class StatsView(QWidget):
             bar.setTextVisible(False)
             bar.setFixedHeight(6)
             chunk_col = "#34D399" if pct >= 100 else "#3B82F6"
-            bar.setStyleSheet(f"""
+            set_style(bar, f"""
                 QProgressBar {{
                     background-color: rgba(255, 255, 255, 0.06);
                     border: none;
@@ -999,7 +1000,7 @@ class StatsView(QWidget):
             self.lists_container.addWidget(row_card)
 
     # =========================================================================
-    # ETKİLEŞİMLER VE ÇEVİRİ
+    # Interactions and localization
     # =========================================================================
     def _on_year_changed(self):
         data = self.cmb_year.currentData()
@@ -1019,9 +1020,9 @@ class StatsView(QWidget):
             self.refresh_stats()
 
     def retranslate_ui(self):
-        self.btn_nav_library.setText(f" {t('nav.library')}")
-        self.btn_nav_archive.setText(f" {t('sidebar.book_archive')}")
-        self.btn_nav_stats.setText(f" {t('sidebar.statistics')}")
+        self.all_time.setText(t("stats.all_time"))
+        self.year_section.setText(t("stats.year_section"))
+        self.breakdown.setText(t("stats.breakdown"))
         self.btn_goal.setText(f" {t('stats.edit_goal')}")
         self.lbl_title.setText(t("stats.title"))
         self.lbl_subtitle.setText(t("stats.subtitle"))

@@ -5,14 +5,16 @@ from PySide6.QtWidgets import (
     QPushButton, QGridLayout, QColorDialog, QGraphicsDropShadowEffect,
     QDialog, QCheckBox, QProgressBar, QApplication, QScrollArea
 )
-from PySide6.QtGui import QIcon, QPixmap, QPainter, QPen, QColor, QCursor, QRadialGradient, QFontMetrics
+from PySide6.QtGui import QIcon, QIconEngine, QPixmap, QPainter, QPen, QColor, QCursor, QRadialGradient, QFontMetrics
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtCore import Qt, Signal, QByteArray, QTimer, QRectF, QPointF, QPoint, QSize, QEvent
 from config.settings import ICONS_DIR, READING_PRESETS, LOGO_PATH, HIGHLIGHT_COLORS
+from ui.theme import set_style, themed_hex, set_icon_label
 from config.i18n import t
 from services.tts_service import TTS_VOICES
 
 FALLBACK_SVGS = {
+    "more": '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>',
     "library": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
     "archive": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5" rx="1"/><line x1="10" y1="12" x2="14" y2="12"/></svg>',
     "bar-chart": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><line x1="2" y1="20" x2="22" y2="20"/></svg>',
@@ -79,6 +81,33 @@ QCheckBox::indicator:checked {
 """
 
 
+class _ThemeIcon(QIconEngine):
+    def __init__(self, svg, color):
+        super().__init__()
+        self.svg = svg
+        self.color = color
+
+    def clone(self):
+        return _ThemeIcon(self.svg, self.color)
+
+    def paint(self, painter, rect, mode, state):
+        svg = self.svg.replace("currentColor", themed_hex(self.color))
+        renderer = QSvgRenderer(QByteArray(svg.encode("utf-8")))
+        painter.save()
+        if mode == QIcon.Disabled:
+            painter.setOpacity(0.45)
+        renderer.render(painter, QRectF(rect))
+        painter.restore()
+
+    def pixmap(self, size, mode, state):
+        pixmap = QPixmap(size)
+        pixmap.fill(Qt.transparent)
+        painter = QPainter(pixmap)
+        self.paint(painter, pixmap.rect(), mode, state)
+        painter.end()
+        return pixmap
+
+
 def load_svg_icon(name, color="#E4E6EB", size=18) -> QIcon:
     svg_path = os.path.join(ICONS_DIR, f"{name}.svg")
     if os.path.exists(svg_path):
@@ -90,20 +119,11 @@ def load_svg_icon(name, color="#E4E6EB", size=18) -> QIcon:
     if not svg_text:
         return QIcon()
 
-    svg_text = svg_text.replace("currentColor", color)
-    renderer = QSvgRenderer(QByteArray(svg_text.encode("utf-8")))
-    px = size * 2
-    pixmap = QPixmap(px, px)
-    pixmap.fill(Qt.transparent)
-    painter = QPainter(pixmap)
-    renderer.render(painter)
-    painter.end()
-    pixmap.setDevicePixelRatio(2.0)
-    return QIcon(pixmap)
+    return QIcon(_ThemeIcon(svg_text, color))
 
 
 class _ModernComboPopup(QWidget):
-    """Tam şeffaf arka planlı, gölgeli ve yuvarlatılmış açılır seçenek menüsü."""
+    """Popup list with a transparent shadow margin."""
     item_chosen = Signal(int)
     popup_closed = Signal()
 
@@ -117,7 +137,7 @@ class _ModernComboPopup(QWidget):
 
         self.card = QFrame()
         self.card.setObjectName("ModernComboPopupCard")
-        self.card.setStyleSheet("""
+        set_style(self.card, """
             QFrame#ModernComboPopupCard {
                 background-color: #141722;
                 border: 1px solid rgba(255, 255, 255, 0.12);
@@ -140,10 +160,10 @@ class _ModernComboPopup(QWidget):
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.scroll.setFrameShape(QFrame.NoFrame)
-        self.scroll.setStyleSheet("background: transparent; border: none;")
+        set_style(self.scroll, "background: transparent; border: none;")
 
         self.list_host = QWidget()
-        self.list_host.setStyleSheet("background: transparent;")
+        set_style(self.list_host, "background: transparent;")
         self.items_layout = QVBoxLayout(self.list_host)
         self.items_layout.setContentsMargins(0, 0, 0, 0)
         self.items_layout.setSpacing(2)
@@ -152,7 +172,7 @@ class _ModernComboPopup(QWidget):
         card_layout.addWidget(self.scroll)
         outer.addWidget(self.card)
 
-    def populate(self, items: list, current_idx: int, min_card_width: int):
+    def populate(self, items: list, current_idx: int, min_card_width: int, max_card_width: int):
         while self.items_layout.count():
             child = self.items_layout.takeAt(0)
             if child.widget():
@@ -172,24 +192,27 @@ class _ModernComboPopup(QWidget):
 
             lbl_txt = QLabel(label)
             lbl_txt.setAttribute(Qt.WA_TransparentForMouseEvents, True)
-            lbl_txt.setStyleSheet(
+            set_style(lbl_txt,
                 f"color: {'#93C5FD' if is_selected else '#CBD5E1'}; "
                 f"font-size: 12.5px; font-weight: {'600' if is_selected else '500'};"
             )
             fm = QFontMetrics(lbl_txt.font())
             max_text_w = max(max_text_w, fm.horizontalAdvance(label))
+            lbl_txt.setText(fm.elidedText(label, Qt.ElideMiddle, max(48, max_card_width - 52)))
+            btn.setAccessibleName(label)
+            btn.setToolTip(label)
 
             lbl_check = QLabel("✓" if is_selected else "")
             lbl_check.setAttribute(Qt.WA_TransparentForMouseEvents, True)
             lbl_check.setFixedWidth(14)
             lbl_check.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            lbl_check.setStyleSheet("color: #60A5FA; font-size: 12px; font-weight: 700;")
+            set_style(lbl_check, "color: #60A5FA; font-size: 12px; font-weight: 700;")
 
             row_layout.addWidget(lbl_txt, 1)
             row_layout.addWidget(lbl_check)
 
             if is_selected:
-                btn.setStyleSheet("""
+                set_style(btn, """
                     QPushButton {
                         background-color: rgba(59, 130, 246, 0.16);
                         border: 1px solid rgba(59, 130, 246, 0.25);
@@ -200,7 +223,7 @@ class _ModernComboPopup(QWidget):
                     }
                 """)
             else:
-                btn.setStyleSheet("""
+                set_style(btn, """
                     QPushButton {
                         background-color: transparent;
                         border: 1px solid transparent;
@@ -217,7 +240,7 @@ class _ModernComboPopup(QWidget):
         count = max(1, len(items))
         visible_rows = min(count, 8)
         content_h = visible_rows * row_h + max(0, visible_rows - 1) * 2
-        card_w = max(min_card_width, max_text_w + 52)
+        card_w = min(max_card_width, max(min_card_width, max_text_w + 52))
         card_h = content_h + 12
 
         self.scroll.setFixedHeight(content_h)
@@ -234,7 +257,7 @@ class _ModernComboPopup(QWidget):
 
 
 class ModernComboBox(QPushButton):
-    """Obsidian Glass tasarımlı, ekran sınırlarına duyarlı modern açılır seçim kutusu."""
+    """Dropdown control that keeps its popup within the available screen."""
     currentIndexChanged = Signal(int)
 
     def __init__(self, parent=None):
@@ -264,7 +287,7 @@ class ModernComboBox(QPushButton):
             else "1px solid rgba(255, 255, 255, 0.11)"
         )
         bg_css = "#161922" if self._is_open else "#12141C"
-        self.setStyleSheet(f"""
+        set_style(self, f"""
             QPushButton {{
                 background-color: {bg_css};
                 color: #F4F4F5;
@@ -353,6 +376,14 @@ class ModernComboBox(QPushButton):
         super().resizeEvent(event)
         self._refresh_display_text()
 
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Up, Qt.Key_Down) and self._items:
+            step = -1 if event.key() == Qt.Key_Up else 1
+            self.setCurrentIndex(max(0, min(len(self._items) - 1, self._current_index + step)))
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
     def _toggle_popup(self):
         if self._is_open:
             self._popup.hide()
@@ -362,13 +393,12 @@ class ModernComboBox(QPushButton):
         if not self._items:
             return
 
-        self._popup.populate(self._items, self._current_index, self.width())
-
         global_tl = self.mapToGlobal(QPoint(0, 0))
         screen = QApplication.screenAt(global_tl) or QApplication.primaryScreen()
         avail_geo = screen.availableGeometry() if screen else QRectF(0, 0, 1920, 1080).toRect()
+        self._popup.populate(self._items, self._current_index, self.width(), avail_geo.width() - 22)
 
-        # _ModernComboPopup kenarlarında 6px şeffaf gölge boşluğu vardır
+        # The popup reserves a 6 px margin for the shadow.
         margin_l = 6
         margin_t = 6
         popup_w = self._popup.width()
@@ -505,11 +535,11 @@ class BufferingView(QFrame):
         self.spinner = SpinnerRing(size=62, thickness=3.5, color="#3B82F6")
         self.lbl_title = QLabel(t("buffering.title"))
         self.lbl_title.setAlignment(Qt.AlignCenter)
-        self.lbl_title.setStyleSheet("font-size: 16.5px; font-weight: 700; color: #F4F4F5;")
+        set_style(self.lbl_title, "font-size: 16.5px; font-weight: 700; color: #F4F4F5;")
 
         self.lbl_detail = QLabel(t("buffering.init"))
         self.lbl_detail.setAlignment(Qt.AlignCenter)
-        self.lbl_detail.setStyleSheet("font-size: 12.5px; color: #94A3B8;")
+        set_style(self.lbl_detail, "font-size: 12.5px; color: #94A3B8;")
 
         layout.addWidget(self.spinner, 0, Qt.AlignCenter)
         layout.addSpacing(4)
@@ -553,7 +583,7 @@ class BufferingView(QFrame):
 
 
 class SearchOverlayBar(QFrame):
-    """Okuma ekranının sağ üst köşesinde açılan yüzen kitap içi arama çubuğu."""
+    """Floating search controls for the active PDF."""
     query_changed = Signal(str)
     next_clicked = Signal()
     prev_clicked = Signal()
@@ -577,12 +607,12 @@ class SearchOverlayBar(QFrame):
         lbl_ico = QLabel()
         lbl_ico.setFixedSize(16, 16)
         lbl_ico.setAlignment(Qt.AlignCenter)
-        lbl_ico.setPixmap(load_svg_icon("search", "#60A5FA", 15).pixmap(15, 15))
+        set_icon_label(lbl_ico, load_svg_icon("search", "#60A5FA", 15), 15)
 
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText(t("reader.search_placeholder"))
         self.search_input.setFixedWidth(190)
-        self.search_input.setStyleSheet("""
+        set_style(self.search_input, """
             QLineEdit {
                 background-color: transparent;
                 color: #F8FAFC;
@@ -597,7 +627,7 @@ class SearchOverlayBar(QFrame):
         self.lbl_count = QLabel("")
         self.lbl_count.setMinimumWidth(58)
         self.lbl_count.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        self.lbl_count.setStyleSheet("color: #94A3B8; font-size: 11.5px; font-weight: 600;")
+        set_style(self.lbl_count, "color: #94A3B8; font-size: 11.5px; font-weight: 600;")
 
         sep = QFrame()
         sep.setObjectName("TopBarSeparator")
@@ -664,12 +694,12 @@ class SearchOverlayBar(QFrame):
 
         if total == 0:
             self.lbl_count.setText(t("reader.search_no_result"))
-            self.lbl_count.setStyleSheet("color: #F87171; font-size: 11.5px; font-weight: 600;")
+            set_style(self.lbl_count, "color: #F87171; font-size: 11.5px; font-weight: 600;")
             self.btn_prev.setEnabled(False)
             self.btn_next.setEnabled(False)
         else:
             self.lbl_count.setText(t("reader.search_result_count", current=current_1based, total=total))
-            self.lbl_count.setStyleSheet("color: #93C5FD; font-size: 11.5px; font-weight: 600;")
+            set_style(self.lbl_count, "color: #93C5FD; font-size: 11.5px; font-weight: 600;")
             self.btn_prev.setEnabled(True)
             self.btn_next.setEnabled(True)
 
@@ -678,7 +708,7 @@ class SearchOverlayBar(QFrame):
 
 
 class AnnotationCard(QFrame):
-    """Yan çekmecedeki Notlar sekmesinde renk şeritli, düzenlenebilir ve silinebilir mini kart."""
+    """Editable note card for the reader drawer."""
     jump_requested = Signal(int)
     edit_requested = Signal(str, object)
     delete_requested = Signal(str, object)
@@ -691,7 +721,7 @@ class AnnotationCard(QFrame):
         self.setCursor(QCursor(Qt.PointingHandCursor))
 
         accent = obj.get("color", "#FACC15") if kind == "highlight" else "#3B82F6"
-        self.setStyleSheet(f"""
+        set_style(self, f"""
             AnnotationCard {{
                 background-color: #131620;
                 border: 1px solid rgba(255, 255, 255, 0.06);
@@ -719,7 +749,7 @@ class AnnotationCard(QFrame):
             else t("drawer.page_note_header", page=page_0based + 1)
         )
         lbl_page = QLabel(hdr_text)
-        lbl_page.setStyleSheet(f"color: {accent}; font-size: 11px; font-weight: 700;")
+        set_style(lbl_page, f"color: {accent}; font-size: 11px; font-weight: 700;")
         top_row.addWidget(lbl_page)
         top_row.addStretch()
 
@@ -750,14 +780,14 @@ class AnnotationCard(QFrame):
                 snippet = snippet[:117] + "..."
             lbl_quote = QLabel(f"“{snippet}”")
             lbl_quote.setWordWrap(True)
-            lbl_quote.setStyleSheet("color: #CBD5E1; font-size: 12px; font-style: italic;")
+            set_style(lbl_quote, "color: #CBD5E1; font-size: 12px; font-style: italic;")
             layout.addWidget(lbl_quote)
 
             note_txt = (obj.get("note") or "").strip()
             if note_txt:
                 lbl_note = QLabel(note_txt)
                 lbl_note.setWordWrap(True)
-                lbl_note.setStyleSheet(
+                set_style(lbl_note,
                     "background-color: rgba(255, 255, 255, 0.04); "
                     "color: #F8FAFC; "
                     "border-radius: 5px; "
@@ -768,7 +798,7 @@ class AnnotationCard(QFrame):
         else:
             lbl_note = QLabel((obj.get("text") or "").strip())
             lbl_note.setWordWrap(True)
-            lbl_note.setStyleSheet("color: #F1F5F9; font-size: 12.5px;")
+            set_style(lbl_note, "color: #F1F5F9; font-size: 12.5px;")
             layout.addWidget(lbl_note)
 
     def mousePressEvent(self, event):
@@ -778,7 +808,7 @@ class AnnotationCard(QFrame):
 
 
 class TtsPlayerBar(QFrame):
-    """Okuma ekranının altında açılan modern sesli okuma kontrol çubuğu."""
+    """Playback controls for read-aloud mode."""
     play_pause_clicked = Signal()
     stop_clicked = Signal()
     voice_changed = Signal(str)
@@ -828,7 +858,7 @@ class TtsPlayerBar(QFrame):
         status_col.setSpacing(5)
 
         self.lbl_status = QLabel(t("tts.synthesizing"))
-        self.lbl_status.setStyleSheet("font-size: 12px; font-weight: 600; color: #F4F4F5;")
+        set_style(self.lbl_status, "font-size: 12px; font-weight: 600; color: #F4F4F5;")
 
         self.progress = QProgressBar()
         self.progress.setRange(0, 100)
@@ -887,7 +917,7 @@ class TtsPlayerBar(QFrame):
         self.btn_word_track.setCheckable(True)
         self.btn_word_track.setChecked(self.settings.get("tts_word_highlight", True))
         self.btn_word_track.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_word_track.setStyleSheet(pill_toggle_qss)
+        set_style(self.btn_word_track, pill_toggle_qss)
         self.btn_word_track.setToolTip(t("tts.word_track_tooltip"))
         self.btn_word_track.clicked.connect(
             lambda: self.word_track_toggled.emit(self.btn_word_track.isChecked())
@@ -897,7 +927,7 @@ class TtsPlayerBar(QFrame):
         self.btn_auto_next.setCheckable(True)
         self.btn_auto_next.setChecked(self.settings.get("tts_auto_next", True))
         self.btn_auto_next.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_auto_next.setStyleSheet(pill_toggle_qss)
+        set_style(self.btn_auto_next, pill_toggle_qss)
         self.btn_auto_next.setToolTip(t("tts.auto_next_tooltip"))
         self.btn_auto_next.clicked.connect(
             lambda: self.auto_next_toggled.emit(self.btn_auto_next.isChecked())
@@ -937,7 +967,7 @@ class TtsPlayerBar(QFrame):
 
 
 class AddLibraryDialog(QDialog):
-    """Tek klasör veya alt klasörleri ayrı kütüphaneler olarak toplu ekleme penceresi."""
+    """Add one folder or several subfolders as separate libraries."""
 
     def __init__(self, folder_path: str, parent=None):
         super().__init__(parent)
@@ -997,21 +1027,21 @@ class AddLibraryDialog(QDialog):
         lbl_ico = QLabel()
         lbl_ico.setFixedSize(32, 32)
         lbl_ico.setAlignment(Qt.AlignCenter)
-        lbl_ico.setStyleSheet(
+        set_style(lbl_ico,
             "background-color: rgba(59, 130, 246, 0.14); "
             "border: 1px solid rgba(59, 130, 246, 0.25); border-radius: 8px;"
         )
-        lbl_ico.setPixmap(load_svg_icon("folder-plus", "#60A5FA", 16).pixmap(16, 16))
+        set_icon_label(lbl_ico, load_svg_icon("folder-plus", "#60A5FA", 16), 16)
 
         lbl_title = QLabel(t("dialog.add_lib.title"))
-        lbl_title.setStyleSheet("font-size: 16.5px; font-weight: 700; color: #FAFAFA;")
+        set_style(lbl_title, "font-size: 16.5px; font-weight: 700; color: #FAFAFA;")
         hdr_row.addWidget(lbl_ico)
         hdr_row.addWidget(lbl_title)
         hdr_row.addStretch()
 
         lbl_path = QLabel(self.folder_path)
         lbl_path.setWordWrap(True)
-        lbl_path.setStyleSheet(
+        set_style(lbl_path,
             "background-color: #090A0F; color: #94A3B8; border: 1px solid rgba(255,255,255,0.06); "
             "border-radius: 8px; padding: 9px 12px; font-size: 12px;"
         )
@@ -1027,7 +1057,7 @@ class AddLibraryDialog(QDialog):
         self.seg_mode.changed.connect(self._on_mode_changed)
 
         self.subfolders_panel = QFrame()
-        self.subfolders_panel.setStyleSheet(
+        set_style(self.subfolders_panel,
             "background-color: #090A0F; border: 1px solid rgba(255,255,255,0.06); border-radius: 10px;"
         )
         sp_layout = QVBoxLayout(self.subfolders_panel)
@@ -1036,19 +1066,19 @@ class AddLibraryDialog(QDialog):
 
         if self.detected_subfolders:
             lbl_found = QLabel(t("dialog.add_lib.subfolders_found", count=len(self.detected_subfolders)))
-            lbl_found.setStyleSheet("font-size: 12.5px; font-weight: 600; color: #93C5FD;")
+            set_style(lbl_found, "font-size: 12.5px; font-weight: 600; color: #93C5FD;")
             names_preview = ", ".join(name for name, _ in self.detected_subfolders[:14])
             if len(self.detected_subfolders) > 14:
                 names_preview += f" (+{len(self.detected_subfolders) - 14})"
             lbl_list = QLabel(names_preview)
             lbl_list.setWordWrap(True)
-            lbl_list.setStyleSheet("font-size: 12px; color: #CBD5E1; line-height: 1.4;")
+            set_style(lbl_list, "font-size: 12px; color: #CBD5E1; line-height: 1.4;")
             sp_layout.addWidget(lbl_found)
             sp_layout.addWidget(lbl_list)
         else:
             lbl_none = QLabel(t("dialog.add_lib.no_subfolders"))
             lbl_none.setWordWrap(True)
-            lbl_none.setStyleSheet("font-size: 12px; color: #71717A;")
+            set_style(lbl_none, "font-size: 12px; color: #71717A;")
             sp_layout.addWidget(lbl_none)
 
         self.chk_include_root = QCheckBox(
@@ -1056,7 +1086,7 @@ class AddLibraryDialog(QDialog):
         )
         self.chk_include_root.setChecked(self.root_pdf_count > 0)
         self.chk_include_root.setVisible(self.root_pdf_count > 0)
-        self.chk_include_root.setStyleSheet(MODERN_CHECKBOX_QSS + "QCheckBox { padding-top: 4px; }")
+        set_style(self.chk_include_root, MODERN_CHECKBOX_QSS + "QCheckBox { padding-top: 4px; }")
         sp_layout.addWidget(self.chk_include_root)
 
         self.single_panel = QWidget()
@@ -1065,14 +1095,14 @@ class AddLibraryDialog(QDialog):
         sg_layout.setSpacing(10)
 
         lbl_name = QLabel(t("dialog.add_lib.name"))
-        lbl_name.setStyleSheet("font-size: 12px; font-weight: 600; color: #D4D4D8;")
+        set_style(lbl_name, "font-size: 12px; font-weight: 600; color: #D4D4D8;")
 
         self.name_input = QLineEdit(self.root_name)
         self.name_input.setObjectName("SearchInput")
 
         self.chk_subfolders = QCheckBox(t("dialog.add_lib.subfolders"))
         self.chk_subfolders.setChecked(bool(self.detected_subfolders))
-        self.chk_subfolders.setStyleSheet(MODERN_CHECKBOX_QSS)
+        set_style(self.chk_subfolders, MODERN_CHECKBOX_QSS)
 
         sg_layout.addWidget(lbl_name)
         sg_layout.addWidget(self.name_input)
@@ -1151,7 +1181,7 @@ class RenameLibraryDialog(QDialog):
         layout.setSpacing(14)
 
         lbl = QLabel(t("dialog.rename_lib.label"))
-        lbl.setStyleSheet("font-size: 14px; font-weight: 700; color: #FAFAFA;")
+        set_style(lbl, "font-size: 14px; font-weight: 700; color: #FAFAFA;")
 
         self.name_input = QLineEdit(current_name)
         self.name_input.setObjectName("SearchInput")
@@ -1183,7 +1213,7 @@ class RenameLibraryDialog(QDialog):
 
 
 class RemoveBookDialog(QDialog):
-    """Kitabı kütüphaneden kaldırma ve isteğe bağlı olarak diskten kalıcı silme penceresi."""
+    """Remove a library entry, with optional file deletion."""
 
     def __init__(self, book_title: str, parent=None):
         super().__init__(parent)
@@ -1200,29 +1230,29 @@ class RemoveBookDialog(QDialog):
         lbl_ico = QLabel()
         lbl_ico.setFixedSize(32, 32)
         lbl_ico.setAlignment(Qt.AlignCenter)
-        lbl_ico.setStyleSheet(
+        set_style(lbl_ico,
             "background-color: rgba(239, 68, 68, 0.14); "
             "border: 1px solid rgba(239, 68, 68, 0.28); border-radius: 8px;"
         )
-        lbl_ico.setPixmap(load_svg_icon("trash", "#F87171", 16).pixmap(16, 16))
+        set_icon_label(lbl_ico, load_svg_icon("trash", "#F87171", 16), 16)
 
         lbl_title = QLabel(t("dialog.remove_book.title"))
-        lbl_title.setStyleSheet("font-size: 16px; font-weight: 700; color: #FAFAFA;")
+        set_style(lbl_title, "font-size: 16px; font-weight: 700; color: #FAFAFA;")
         hdr_row.addWidget(lbl_ico)
         hdr_row.addWidget(lbl_title)
         hdr_row.addStretch()
 
         lbl_desc = QLabel(t("dialog.remove_book.desc", name=book_title))
         lbl_desc.setWordWrap(True)
-        lbl_desc.setStyleSheet("font-size: 13px; color: #CBD5E1; line-height: 1.4;")
+        set_style(lbl_desc, "font-size: 13px; color: #CBD5E1; line-height: 1.4;")
 
         self.chk_delete_disk = QCheckBox(t("dialog.remove_book.delete_disk"))
-        self.chk_delete_disk.setStyleSheet(MODERN_CHECKBOX_QSS)
+        set_style(self.chk_delete_disk, MODERN_CHECKBOX_QSS)
         self.chk_delete_disk.toggled.connect(self._on_delete_toggled)
 
         self.lbl_warn = QLabel(t("dialog.remove_book.delete_warn"))
         self.lbl_warn.setWordWrap(True)
-        self.lbl_warn.setStyleSheet(
+        set_style(self.lbl_warn,
             "background-color: rgba(239, 68, 68, 0.10); "
             "color: #FCA5A5; "
             "border: 1px solid rgba(239, 68, 68, 0.25); "
@@ -1259,7 +1289,7 @@ class RemoveBookDialog(QDialog):
 
     def _sync_confirm_style(self, danger: bool):
         if danger:
-            self.btn_confirm.setStyleSheet("""
+            set_style(self.btn_confirm, """
                 QPushButton {
                     background-color: #DC2626;
                     color: #FFFFFF;
@@ -1275,7 +1305,7 @@ class RemoveBookDialog(QDialog):
                 }
             """)
         else:
-            self.btn_confirm.setStyleSheet("""
+            set_style(self.btn_confirm, """
                 QPushButton {
                     background-color: #2563EB;
                     color: #FFFFFF;
@@ -1316,7 +1346,7 @@ class NoteDialog(QDialog):
         layout.setSpacing(14)
 
         lbl_title = QLabel(title)
-        lbl_title.setStyleSheet("font-size: 16px; font-weight: 700; color: #FAFAFA;")
+        set_style(lbl_title, "font-size: 16px; font-weight: 700; color: #FAFAFA;")
         layout.addWidget(lbl_title)
 
         if quote_text:
@@ -1325,7 +1355,7 @@ class NoteDialog(QDialog):
                 short_q = short_q[:217] + "..."
             lbl_quote = QLabel(f"“{short_q}”")
             lbl_quote.setWordWrap(True)
-            lbl_quote.setStyleSheet(
+            set_style(lbl_quote,
                 "background-color: #090A0F; color: #94A3B8; border-left: 3px solid #3B82F6; "
                 "border-radius: 6px; padding: 10px 12px; font-size: 12px; font-style: italic;"
             )
@@ -1335,7 +1365,7 @@ class NoteDialog(QDialog):
         self.text_edit.setPlainText(initial_text)
         self.text_edit.setPlaceholderText(t("dialog.note.placeholder"))
         self.text_edit.setFixedHeight(125)
-        self.text_edit.setStyleSheet("""
+        set_style(self.text_edit, """
             QTextEdit {
                 background-color: #090A0F;
                 color: #F4F4F5;
@@ -1424,7 +1454,7 @@ class SelectionToolbar(QFrame):
             dot = QPushButton()
             dot.setFixedSize(20, 20)
             dot.setCursor(QCursor(Qt.PointingHandCursor))
-            dot.setStyleSheet(f"""
+            set_style(dot, f"""
                 QPushButton {{
                     background-color: {item['hex']};
                     border: 2px solid rgba(255, 255, 255, 0.22);
@@ -1535,7 +1565,7 @@ class AppearancePopover(QFrame):
 
         self.chk_cover_single = QCheckBox(t("popover.cover_single"))
         self.chk_cover_single.setCursor(QCursor(Qt.PointingHandCursor))
-        self.chk_cover_single.setStyleSheet(MODERN_CHECKBOX_QSS)
+        set_style(self.chk_cover_single, MODERN_CHECKBOX_QSS)
         self.chk_cover_single.setChecked(bool(self.settings.get("dual_cover_page", True)))
         self.chk_cover_single.setVisible(bool(self.settings.get("dual_page", False)))
         self.chk_cover_single.toggled.connect(self.cover_page_changed.emit)
@@ -1569,14 +1599,14 @@ class AppearancePopover(QFrame):
         self.btn_fit_page = QPushButton(f" {t('popover.fit_page')}")
         self.btn_fit_page.setIcon(load_svg_icon("fit-page", "#E4E6EB", 15))
         self.btn_fit_page.setCheckable(True)
-        self.btn_fit_page.setStyleSheet(fit_btn_qss)
+        set_style(self.btn_fit_page, fit_btn_qss)
         self.btn_fit_page.setCursor(QCursor(Qt.PointingHandCursor))
         self.btn_fit_page.clicked.connect(lambda: self.fit_mode_changed.emit("fit_page"))
 
         self.btn_fit_width = QPushButton(f" {t('popover.fit_width')}")
         self.btn_fit_width.setIcon(load_svg_icon("fit-width", "#E4E6EB", 15))
         self.btn_fit_width.setCheckable(True)
-        self.btn_fit_width.setStyleSheet(fit_btn_qss)
+        set_style(self.btn_fit_width, fit_btn_qss)
         self.btn_fit_width.setCursor(QCursor(Qt.PointingHandCursor))
         self.btn_fit_width.clicked.connect(lambda: self.fit_mode_changed.emit("fit_width"))
 
@@ -1584,7 +1614,7 @@ class AppearancePopover(QFrame):
         fit_row.addWidget(self.btn_fit_width)
 
         zoom_wrap = QFrame()
-        zoom_wrap.setStyleSheet(
+        set_style(zoom_wrap,
             "background-color: #090A0F; border: 1px solid rgba(255,255,255,0.05); border-radius: 8px;"
         )
         zoom_row = QHBoxLayout(zoom_wrap)
@@ -1601,7 +1631,7 @@ class AppearancePopover(QFrame):
 
         self.lbl_zoom_val = QLabel("%135")
         self.lbl_zoom_val.setAlignment(Qt.AlignCenter)
-        self.lbl_zoom_val.setStyleSheet("font-weight: 700; font-size: 13px; color: #F4F4F5;")
+        set_style(self.lbl_zoom_val, "font-weight: 700; font-size: 13px; color: #F4F4F5;")
 
         self.btn_plus = QPushButton()
         self.btn_plus.setIcon(load_svg_icon("plus", "#E4E6EB", 15))
@@ -1633,7 +1663,7 @@ class AppearancePopover(QFrame):
         self.chk_preserve_images = QCheckBox(t("popover.preserve_images"))
         self.chk_preserve_images.setToolTip(t("popover.preserve_images_tip"))
         self.chk_preserve_images.setCursor(QCursor(Qt.PointingHandCursor))
-        self.chk_preserve_images.setStyleSheet(MODERN_CHECKBOX_QSS)
+        set_style(self.chk_preserve_images, MODERN_CHECKBOX_QSS)
         self.chk_preserve_images.setChecked(bool(self.settings.get("preserve_images", True)))
         self.chk_preserve_images.toggled.connect(self.preserve_images_changed.emit)
 
@@ -1677,7 +1707,7 @@ class AppearancePopover(QFrame):
             label_base = t("preset." + preset["key"])
             btn.setText(f"✓ {label_base}" if is_active else f"Aa  {label_base}")
             border_css = "2px solid #3B82F6" if is_active else "1px solid rgba(255, 255, 255, 0.14)"
-            btn.setStyleSheet(f"""
+            set_style(btn, f"""
                 QPushButton {{
                     background-color: {bg_hex};
                     color: {fg_hex};
@@ -1690,7 +1720,7 @@ class AppearancePopover(QFrame):
                 QPushButton:hover {{
                     border: 1.5px solid #60A5FA;
                 }}
-            """)
+            """, literal_colors=(bg_hex, fg_hex))
 
     def retranslate_ui(self):
         self.lbl_layout.setText(t("popover.layout"))
@@ -1747,8 +1777,8 @@ class AppearancePopover(QFrame):
                 border-color: rgba(59, 130, 246, 0.45);
             }}
         """
-        self.btn_bg_color.setStyleSheet(swatch_qss.format(swatch=bg_hex))
-        self.btn_fg_color.setStyleSheet(swatch_qss.format(swatch=fg_hex))
+        set_style(self.btn_bg_color, swatch_qss.format(swatch=bg_hex), literal_colors=(bg_hex,))
+        set_style(self.btn_fg_color, swatch_qss.format(swatch=fg_hex), literal_colors=(fg_hex,))
         if self.isVisible():
             self.adjustSize()
 

@@ -64,7 +64,7 @@ class SettingsManager:
             "text_color": 0xE4E6EB,
             "bg_color": 0x12141A,
             "dual_page": False,
-            "dual_cover_page": True,     # Çift sayfada kapağı tek göster
+            "dual_cover_page": True,     # Show the cover on its own in two-page mode.
             "preserve_images": True,
             "fit_mode": "fit_width",
             "zoom": 1.35,
@@ -84,7 +84,7 @@ class SettingsManager:
         self._migrate_legacy_library()
         self._ensure_archive_defaults(detected_lang)
 
-        # İlk açılışta veya geçersiz kayıt varsa cihaz dilini kontrol et; yoksa 'en' kullan
+        # Use the system language if the stored language is missing or invalid.
         lang = self.data.get("language")
         if lang not in SUPPORTED_LANGUAGES:
             lang = detected_lang
@@ -105,10 +105,7 @@ class SettingsManager:
 
     @staticmethod
     def parse_display_date(date_str: str):
-        """
-        'GG.AA.YYYY' (veya GG/AA/YYYY, GG-AA-YYYY) biçimindeki tarihi doğrular.
-        Geçerliyse `datetime.date` nesnesi, hatalıysa `None` döndürür.
-        """
+        """Parse a DD.MM.YYYY date, allowing slash or hyphen separators; return None if invalid."""
         cleaned = (date_str or "").strip()
         if not cleaned:
             return None
@@ -127,10 +124,7 @@ class SettingsManager:
 
     @classmethod
     def validate_finished_date(cls, date_str: str) -> tuple[bool, str, str]:
-        """
-        Bitirme tarihini doğrular (boş bırakılabilir; doluysa geçerli takvim günü olmalı ve bugünden ileri olamaz).
-        Dönüş: (gecerli_mi, hata_kodu, normalize_GG_AA_YYYY)
-        """
+        """Validate an optional non-future completion date and return (valid, error code, normalized date)."""
         cleaned = (date_str or "").strip()
         if not cleaned:
             return True, "", ""
@@ -245,7 +239,7 @@ class SettingsManager:
         if autosave:
             self.save()
 
-    # --- ÇOKLU KÜTÜPHANE YÖNETİMİ ---
+    # --- Multiple libraries ---
     def get_libraries(self) -> list:
         return self.data.setdefault("libraries", [])
 
@@ -333,7 +327,7 @@ class SettingsManager:
         lib = self.get_library(lib_id)
         return list(lib.get("books", [])) if lib else []
 
-    # --- FAVORİLER & DİJİTAL KİTAP DURUMU ---
+    # --- Favorites and digital book state ---
     @staticmethod
     def _path_key(path):
         return os.path.normcase(os.path.abspath(path))
@@ -491,7 +485,7 @@ class SettingsManager:
         *,
         autosave: bool = True,
     ):
-        """Arşiv tablosundan dijital (PDF) bir kitabın arşiv ve ilerleme bilgilerini günceller."""
+        """Update the archive metadata and reading progress of an existing PDF."""
         total = max(1, int(total_pages))
         state = self.get_book_state(file_path)
         old_page = int(state.get("page", 0))
@@ -526,7 +520,7 @@ class SettingsManager:
         if reading_list.strip():
             self.ensure_reading_list(reading_list.strip(), autosave=False)
 
-        # Kütüphane kataloglarındaki başlık/yazar bilgisini de senkron tut
+        # Update the title and author in each library catalog.
         for lib in self.get_libraries():
             for b in lib.get("books", []):
                 if b.get("file_path") == file_path:
@@ -547,7 +541,7 @@ class SettingsManager:
         if autosave:
             self.save()
 
-    # --- OKUMA LİSTELERİ VE FİZİKSEL KİTAP YÖNETİMİ ---
+    # --- Reading lists and physical books ---
     def get_reading_lists(self) -> list:
         rlists = list(self.data.setdefault("reading_lists", []))
         seen = set(rlists)
@@ -712,7 +706,7 @@ class SettingsManager:
         ]
         self.save()
 
-    # --- OKUMA AKTİVİTE GÜNLÜĞÜ (İSTATİSTİKLER İÇİN) ---
+    # --- Reading activity log for statistics ---
     def log_reading_activity(
         self,
         book_ref: str,
@@ -730,7 +724,7 @@ class SettingsManager:
         target_date = activity_date_iso or self.today_iso_str()
         logs = self.data.setdefault("reading_logs", [])
 
-        # Aynı gün, aynı kitap için tek satırda birleştirerek JSON şişmesini önler
+        # Keep one log entry per book per day.
         for entry in reversed(logs):
             if entry.get("date") == target_date and entry.get("book_ref") == book_ref:
                 entry["pages"] = int(entry.get("pages", 0)) + pages
@@ -751,7 +745,7 @@ class SettingsManager:
         if autosave:
             self.save()
 
-    # --- YER İMLERİ, VURGULAR VE NOTLAR ---
+    # --- Bookmarks, highlights, and notes ---
     def get_book_annotations(self, file_path) -> dict:
         ann = self.data.setdefault("annotations", {})
         entry = ann.setdefault(file_path, {
@@ -823,10 +817,7 @@ class SettingsManager:
         self.save()
 
     def add_libraries_batch(self, items: list, active_lib_id: str = "all") -> list:
-        """
-        items: [{"name": str, "folder_path": str, "include_subfolders": bool}, ...]
-        Birden fazla klasörü tek seferde kaydeder ve eklenen/güncellenen kütüphane listesini döndürür.
-        """
+        """Save multiple folder selections and return the added or updated library entries."""
         added_libs = []
         existing_map = {
             os.path.normcase(os.path.abspath(lib["folder_path"])): lib

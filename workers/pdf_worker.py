@@ -10,7 +10,7 @@ class LibraryScanSignals(QObject):
 
 
 class MultiLibraryScanWorker(QRunnable):
-    """Tek veya birden fazla kütüphane klasörünü sırayla tarar."""
+    """Scan one or more library folders in order."""
 
     def __init__(self, libraries: list, pdf_service, render_service, cache_service):
         super().__init__()
@@ -125,7 +125,7 @@ class PagePrefetchSignals(QObject):
 
 
 class PagePrefetchWorker(QRunnable):
-    """Komşu sayfaları arka planda önceden işleyerek anında sayfa geçişi sağlar."""
+    """Render neighboring pages in the background for faster navigation."""
 
     def __init__(
         self,
@@ -208,7 +208,7 @@ class BookSearchSignals(QObject):
 
 
 class BookSearchWorker(QRunnable):
-    """Kitap içi metin aramasını arayüzü kilitlemeden arka planda yürütür."""
+    """Search the active PDF in a background worker."""
 
     def __init__(self, request_id: int, pdf_service, target_path: str, query: str, max_results: int = 500):
         super().__init__()

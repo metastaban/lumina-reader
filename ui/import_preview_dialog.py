@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QCursor, QColor
 from PySide6.QtCore import Qt
+from ui.theme import ink, set_style, set_icon_label
 from config.i18n import t
 from config.archive_io import (
     IMPORT_FIELDS,
@@ -22,7 +23,7 @@ from ui.components import load_svg_icon, ModernComboBox
 
 
 def _smart_title_case_tr(text: str) -> str:
-    """Tamamı büyük veya tamamı küçük yazılmış metinleri Türkçe karakter uyumlu Başlık Düzenine çevirir."""
+    """Title-case uniformly cased text using Turkish letter rules."""
     cleaned = clean_cell_text(text)
     if not cleaned:
         return ""
@@ -42,7 +43,7 @@ def _smart_title_case_tr(text: str) -> str:
 
 
 class ImportPreviewDialog(QDialog):
-    """Power Query tarzı sütun eşleştirme, toplu veri temizleme ve canlı önizleme penceresi."""
+    """Preview, map, and edit spreadsheet rows before importing."""
 
     COL_INCLUDE = 0
     COL_STATE = 1
@@ -69,8 +70,11 @@ class ImportPreviewDialog(QDialog):
         self._mapping_combos: dict[str, ModernComboBox] = {}
 
         self.setWindowTitle(t("import.preview.window_title"))
-        self.resize(1220, 760)
-        self.setMinimumSize(980, 620)
+        self.setMinimumSize(640, 520)
+        self.resize(
+            min(1150, parent.width() - 24) if parent else 900,
+            min(720, parent.height() - 24) if parent else 660,
+        )
         self.setObjectName("StyledDialog")
 
         self._build_ui()
@@ -78,28 +82,28 @@ class ImportPreviewDialog(QDialog):
 
     def _build_ui(self):
         root = QVBoxLayout(self)
-        root.setContentsMargins(24, 20, 24, 20)
-        root.setSpacing(14)
+        root.setContentsMargins(20, 16, 20, 16)
+        root.setSpacing(10)
 
-        # 1. Üst Başlık
+        # 1. Header
         hdr_row = QHBoxLayout()
         hdr_row.setSpacing(12)
 
         ico_box = QLabel()
         ico_box.setFixedSize(36, 36)
         ico_box.setAlignment(Qt.AlignCenter)
-        ico_box.setStyleSheet(
+        set_style(ico_box,
             "background-color: rgba(59, 130, 246, 0.14); "
             "border: 1px solid rgba(59, 130, 246, 0.28); border-radius: 9px;"
         )
-        ico_box.setPixmap(load_svg_icon("sliders", "#60A5FA", 18).pixmap(18, 18))
+        set_icon_label(ico_box, load_svg_icon("sliders", "#60A5FA", 18), 18)
 
         title_col = QVBoxLayout()
         title_col.setSpacing(2)
         lbl_title = QLabel(t("import.preview.window_title"))
-        lbl_title.setStyleSheet("font-size: 18px; font-weight: 700; color: #F8FAFC;")
+        set_style(lbl_title, "font-size: 18px; font-weight: 700; color: #F8FAFC;")
         lbl_sub = QLabel(t("import.preview.subtitle", file=os.path.basename(self.file_path)))
-        lbl_sub.setStyleSheet("font-size: 12.5px; color: #94A3B8;")
+        set_style(lbl_sub, "font-size: 12.5px; color: #94A3B8;")
         title_col.addWidget(lbl_title)
         title_col.addWidget(lbl_sub)
 
@@ -108,7 +112,7 @@ class ImportPreviewDialog(QDialog):
         hdr_row.addStretch()
         root.addLayout(hdr_row)
 
-        # 2. Sütun Eşleştirme Kartı (Column Mapping)
+        # 2. Column mapping
         map_card = QFrame()
         map_card.setObjectName("SettingsCard")
         mc_lay = QVBoxLayout(map_card)
@@ -141,7 +145,7 @@ class ImportPreviewDialog(QDialog):
             cell_box.setSpacing(4)
 
             lbl = QLabel(field_labels[field])
-            lbl.setStyleSheet("font-size: 11.5px; font-weight: 600; color: #CBD5E1;")
+            set_style(lbl, "font-size: 11.5px; font-weight: 600; color: #CBD5E1;")
 
             cmb = ModernComboBox()
             cmb.addItem(t("import.preview.unmapped"), -1)
@@ -161,7 +165,7 @@ class ImportPreviewDialog(QDialog):
         mc_lay.addLayout(grid)
         root.addWidget(map_card)
 
-        # 3. Toplu Dönüştürme Çubuğu (Power Query Hızlı Araçlar)
+        # 3. Bulk-edit tools
         tools_row = QHBoxLayout()
         tools_row.setSpacing(8)
 
@@ -185,10 +189,13 @@ class ImportPreviewDialog(QDialog):
         tools_row.addWidget(btn_desel)
         tools_row.addWidget(btn_clean)
         tools_row.addStretch()
+        root.addLayout(tools_row)
+        batch_row = QHBoxLayout()
+        batch_row.setSpacing(8)
 
-        # Toplu Durum Ata
+        # Set status in bulk
         self.cmb_bulk_status = ModernComboBox()
-        self.cmb_bulk_status.setFixedWidth(145)
+        self.cmb_bulk_status.setMaximumWidth(180)
         self.cmb_bulk_status.addItem(t("archive.status.unread"), "unread")
         self.cmb_bulk_status.addItem(t("archive.status.reading"), "reading")
         self.cmb_bulk_status.addItem(t("archive.status.completed"), "completed")
@@ -198,11 +205,11 @@ class ImportPreviewDialog(QDialog):
         btn_apply_status.setCursor(QCursor(Qt.PointingHandCursor))
         btn_apply_status.clicked.connect(self._action_bulk_apply_status)
 
-        # Toplu Okuma Listesi Ata
+        # Assign a reading list in bulk
         self.inp_bulk_list = QLineEdit()
         self.inp_bulk_list.setObjectName("SearchInput")
         self.inp_bulk_list.setPlaceholderText(t("import.preview.toolbar.assign_list_ph"))
-        self.inp_bulk_list.setFixedWidth(185)
+        self.inp_bulk_list.setMaximumWidth(230)
         rlists = self.settings.get_reading_lists()
         if rlists:
             self.inp_bulk_list.setText(rlists[0])
@@ -212,14 +219,15 @@ class ImportPreviewDialog(QDialog):
         btn_apply_list.setCursor(QCursor(Qt.PointingHandCursor))
         btn_apply_list.clicked.connect(self._action_bulk_apply_list)
 
-        tools_row.addWidget(self.cmb_bulk_status)
-        tools_row.addWidget(btn_apply_status)
-        tools_row.addSpacing(6)
-        tools_row.addWidget(self.inp_bulk_list)
-        tools_row.addWidget(btn_apply_list)
-        root.addLayout(tools_row)
+        batch_row.addWidget(self.cmb_bulk_status)
+        batch_row.addWidget(btn_apply_status)
+        batch_row.addSpacing(6)
+        batch_row.addWidget(self.inp_bulk_list, 1)
+        batch_row.addWidget(btn_apply_list)
+        batch_row.addStretch()
+        root.addLayout(batch_row)
 
-        # 4. Canlı Düzenlenebilir Önizleme Tablosu
+        # 4. Editable live preview
         table_card = QFrame()
         table_card.setObjectName("SettingsCard")
         tc_lay = QVBoxLayout(table_card)
@@ -234,7 +242,7 @@ class ImportPreviewDialog(QDialog):
         self.table.verticalHeader().setVisible(True)
         self.table.verticalHeader().setDefaultSectionSize(42)
         self.table.setShowGrid(False)
-        self.table.setStyleSheet("""
+        set_style(self.table, """
             QTableWidget {
                 background-color: #0E1017;
                 color: #E4E6EB;
@@ -301,17 +309,18 @@ class ImportPreviewDialog(QDialog):
         root.addWidget(table_card, 1)
         self.change_details = QPlainTextEdit()
         self.change_details.setReadOnly(True)
-        self.change_details.setMaximumHeight(110)
+        self.change_details.setMaximumHeight(88)
         self.change_details.setAccessibleName(t("import.preview.changes_title"))
         self.table.currentCellChanged.connect(self._show_changes)
         root.addWidget(self.change_details)
 
-        # 5. Alt Özet Çubuğu ve Onay Butonları
+        # 5. Summary and confirmation actions
         footer = QHBoxLayout()
         footer.setSpacing(10)
 
         self.lbl_summary = QLabel("")
-        self.lbl_summary.setStyleSheet(
+        self.lbl_summary.setWordWrap(True)
+        set_style(self.lbl_summary,
             "background-color: #12141C; color: #CBD5E1; "
             "border: 1px solid rgba(255, 255, 255, 0.07); "
             "border-radius: 8px; padding: 7px 14px; font-size: 12px; font-weight: 600;"
@@ -335,7 +344,7 @@ class ImportPreviewDialog(QDialog):
         root.addLayout(footer)
 
     # =========================================================================
-    # SÜTUN EŞLEŞTİRME & TABLO YENİDEN OLUŞTURMA
+    # Column mapping and table refresh
     # =========================================================================
     def _on_mapping_combo_changed(self):
         for field, cmb in self._mapping_combos.items():
@@ -350,7 +359,7 @@ class ImportPreviewDialog(QDialog):
 
     def _make_checkbox_cell(self, row_idx: int, checked: bool) -> QWidget:
         w = QWidget()
-        w.setStyleSheet("background: transparent;")
+        set_style(w, "background: transparent;")
         lay = QHBoxLayout(w)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setAlignment(Qt.AlignCenter)
@@ -363,7 +372,7 @@ class ImportPreviewDialog(QDialog):
 
     def _make_state_badge_cell(self, row_data: dict) -> QWidget:
         w = QWidget()
-        w.setStyleSheet("background: transparent;")
+        set_style(w, "background: transparent;")
         lay = QHBoxLayout(w)
         lay.setContentsMargins(6, 0, 6, 0)
 
@@ -373,21 +382,21 @@ class ImportPreviewDialog(QDialog):
 
         if st == "new":
             lbl.setText(t("import.preview.state.new"))
-            lbl.setStyleSheet(
+            set_style(lbl,
                 "background-color: rgba(16, 185, 129, 0.14); color: #34D399; "
                 "border: 1px solid rgba(16, 185, 129, 0.28); border-radius: 6px; "
                 "padding: 2px 8px; font-size: 11px; font-weight: 600;"
             )
         elif st == "update_dig":
             lbl.setText(t("import.preview.state.update_dig"))
-            lbl.setStyleSheet(
+            set_style(lbl,
                 "background-color: rgba(59, 130, 246, 0.15); color: #60A5FA; "
                 "border: 1px solid rgba(59, 130, 246, 0.30); border-radius: 6px; "
                 "padding: 2px 8px; font-size: 11px; font-weight: 600;"
             )
         elif st == "update_phy":
             lbl.setText(t("import.preview.state.update_phy"))
-            lbl.setStyleSheet(
+            set_style(lbl,
                 "background-color: rgba(245, 158, 11, 0.15); color: #FBBF24; "
                 "border: 1px solid rgba(245, 158, 11, 0.30); border-radius: 6px; "
                 "padding: 2px 8px; font-size: 11px; font-weight: 600;"
@@ -395,7 +404,7 @@ class ImportPreviewDialog(QDialog):
         else:
             lbl.setText(f"⚠ {t('import.preview.state.error')}")
             lbl.setToolTip(row_data.get("error_msg", ""))
-            lbl.setStyleSheet(
+            set_style(lbl,
                 "background-color: rgba(239, 68, 68, 0.16); color: #F87171; "
                 "border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 6px; "
                 "padding: 2px 8px; font-size: 11px; font-weight: 700;"
@@ -493,13 +502,13 @@ class ImportPreviewDialog(QDialog):
         self.table.setItem(r_idx, self.COL_INCLUDE, it_chk)
         self.table.setCellWidget(r_idx, self.COL_INCLUDE, self._make_checkbox_cell(r_idx, r["include"]))
 
-        # 1: Durum Rozeti
+        # 1: Action badge
         it_st = QTableWidgetItem("")
         it_st.setFlags(Qt.ItemIsEnabled)
         self.table.setItem(r_idx, self.COL_STATE, it_st)
         self.table.setCellWidget(r_idx, self.COL_STATE, self._make_target_cell(r_idx, r))
 
-        # 2: Kitap Adı
+        # 2: Title
         it_title = QTableWidgetItem(r["title"])
         if not r["title"]:
             it_title.setBackground(QColor(239, 68, 68, 36))
@@ -509,29 +518,29 @@ class ImportPreviewDialog(QDialog):
         # 3: Yazar
         self.table.setItem(r_idx, self.COL_AUTHOR, QTableWidgetItem(r["author"]))
 
-        # 4: Yayınevi
+        # 4: Publisher
         self.table.setItem(r_idx, self.COL_PUBLISHER, QTableWidgetItem(r["publisher"]))
 
-        # 5: Okuma Durumu (Combo)
+        # 5: Reading status control
         it_status = QTableWidgetItem("")
         it_status.setFlags(Qt.ItemIsEnabled)
         self.table.setItem(r_idx, self.COL_STATUS, it_status)
         self.table.setCellWidget(r_idx, self.COL_STATUS, self._make_status_combo_cell(r_idx, r["status"]))
 
-        # 6: Güncel Sayfa
+        # 6: Current page
         it_cur = QTableWidgetItem(str(r["current_page"]))
         it_cur.setTextAlignment(Qt.AlignCenter)
         self.table.setItem(r_idx, self.COL_CUR_PAGE, it_cur)
 
-        # 7: Toplam Sayfa (PDF güncellemesiyse toplam sayfa kilitlidir)
+        # 7: Page count is fixed for changes to an existing PDF.
         it_tot = QTableWidgetItem(str(r["total_pages"]))
         it_tot.setTextAlignment(Qt.AlignCenter)
         if r.get("target_type") == "digital":
             it_tot.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-            it_tot.setForeground(QColor("#64748B"))
+            it_tot.setForeground(ink("#64748B"))
         self.table.setItem(r_idx, self.COL_TOT_PAGE, it_tot)
 
-        # 8: Okuma Listesi
+        # 8: Reading list
         self.table.setItem(r_idx, self.COL_LIST, QTableWidgetItem(r["reading_list"]))
 
         # 9: Bitirme Tarihi
@@ -543,7 +552,7 @@ class ImportPreviewDialog(QDialog):
         self.table.setItem(r_idx, self.COL_DATE, it_date)
 
     def _refresh_row_visuals(self, r_idx: int):
-        """Tek bir satır düzenlendiğinde rozet, sayfa ve hata renklerini günceller."""
+        """Refresh one row's status, page counts, and validation feedback."""
         self._updating_table = True
         r = self.preview_rows[r_idx]
         self._populate_single_row(r_idx, r)
@@ -552,7 +561,7 @@ class ImportPreviewDialog(QDialog):
         self._show_changes(self.table.currentRow())
 
     # =========================================================================
-    # KULLANICI HÜCRE DÜZENLEMELERİ & TOPLU DÖNÜŞTÜRME İŞLEMLERİ
+    # Cell edits and batch transformations
     # =========================================================================
     def _on_row_include_toggled(self, row_idx: int, checked: bool):
         if 0 <= row_idx < len(self.preview_rows):
@@ -618,7 +627,7 @@ class ImportPreviewDialog(QDialog):
             r["finished_date"] = normalize_imported_date_str(val)
 
         validate_preview_row(r, self.existing_index, self.settings)
-        # Hatalı bir satır düzeltildiyse otomatik olarak seçime dahil et
+        # Select a previously invalid row once it becomes valid.
         if was_err and r["action_state"] != "error":
             r["include"] = True
         elif r["action_state"] == "error":

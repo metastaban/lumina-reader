@@ -11,11 +11,12 @@ from PySide6.QtGui import (
 )
 from PySide6.QtCore import Qt, Signal, QRectF
 from ui.components import load_svg_icon
+from ui.theme import font_family, set_style
 from config.i18n import t, Translator
 
 
 class CoverArtwork(QWidget):
-    """Kapakları standart 2:3 oranında, gerçekçi kitap sırtı gölgesi ve entegre ilerleme çubuğuyla çizer."""
+    """Render 2:3 cover artwork with a book spine and optional progress indicator."""
 
     COVER_W = 172
     COVER_H = 248
@@ -44,7 +45,7 @@ class CoverArtwork(QWidget):
             Qt.SmoothTransformation
         )
 
-        # Yatayda merkezden, dikeyde üst kapak başlıklarını koruyacak şekilde %25 üst ağırlıklı kırpma
+        # Center horizontally and bias the crop upward by 25% to preserve cover titles.
         crop_x = max(0, (scaled.width() - target_w) // 2)
         crop_y = max(0, int((scaled.height() - target_h) * 0.25))
         cropped = scaled.copy(crop_x, crop_y, target_w, target_h)
@@ -70,7 +71,7 @@ class CoverArtwork(QWidget):
         clip_path.addRoundedRect(rect, self.RADIUS, self.RADIUS)
         painter.setClipPath(clip_path)
 
-        # 1. Kapak Görseli veya Modern Tipografik Yedek Kapak
+        # 1. Cover art or typographic placeholder
         if not self._prepared_pixmap.isNull():
             painter.drawPixmap(0, 0, self._prepared_pixmap)
         else:
@@ -82,7 +83,7 @@ class CoverArtwork(QWidget):
             painter.fillRect(QRectF(0, 0, 5, self.COVER_H), QColor(59, 130, 246, 110))
 
             painter.setPen(QColor("#CBD5E1"))
-            font = QFont("Segoe UI", 10, QFont.DemiBold)
+            font = QFont(font_family(), 10, QFont.DemiBold)
             painter.setFont(font)
             painter.drawText(
                 QRectF(18, 46, self.COVER_W - 34, self.COVER_H - 86),
@@ -91,11 +92,11 @@ class CoverArtwork(QWidget):
             )
 
             painter.setPen(QColor("#64748B"))
-            badge_font = QFont("Segoe UI", 8, QFont.Bold)
+            badge_font = QFont(font_family(), 8, QFont.Bold)
             painter.setFont(badge_font)
             painter.drawText(QRectF(18, self.COVER_H - 28, 60, 18), Qt.AlignLeft, "PDF")
 
-        # 2. Fiziksel Kitap Sırtı (Spine) Gölge & Işık Katmanı
+        # 2. Spine shading
         spine_grad = QLinearGradient(0, 0, 12, 0)
         spine_grad.setColorAt(0.0, QColor(0, 0, 0, 95))
         spine_grad.setColorAt(0.35, QColor(255, 255, 255, 26))
@@ -103,7 +104,7 @@ class CoverArtwork(QWidget):
         spine_grad.setColorAt(1.0, QColor(0, 0, 0, 0))
         painter.fillRect(QRectF(0, 0, 12, self.COVER_H), spine_grad)
 
-        # 3. İlerleme Çubuğu (Kapağın Alt Kenarına Entegre)
+        # 3. Progress indicator at the cover's bottom edge
         if self._progress > 0:
             bottom_fade = QLinearGradient(0, self.COVER_H - 20, 0, self.COVER_H)
             bottom_fade.setColorAt(0.0, QColor(0, 0, 0, 0))
@@ -123,7 +124,7 @@ class CoverArtwork(QWidget):
                 bar_grad.setColorAt(1.0, QColor("#60A5FA"))
                 painter.fillRect(QRectF(0, y_bar, fill_w, bar_h), bar_grad)
 
-        # 4. İnce Cam Kenarlık (Hover anında kapağı boyamadan hafifçe belirginleşir)
+        # 4. Emphasize the border on hover without tinting the cover.
         painter.setClipping(False)
         border_rect = QRectF(0.5, 0.5, self.COVER_W - 1.0, self.COVER_H - 1.0)
         rim_color = QColor(255, 255, 255, 62) if self._hovered else QColor(255, 255, 255, 22)
@@ -144,7 +145,7 @@ class BookCard(QFrame):
     CARD_W = 196
     CARD_H = 354
     INNER_W = 172
-    NEW_BOOK_MAX_AGE_SECONDS = 14 * 24 * 3600  # Son 14 gün içinde eklenenler "Yeni" sayılır
+    NEW_BOOK_MAX_AGE_SECONDS = 14 * 24 * 3600  # Books added in the last 14 days are new.
 
     def __init__(self, meta: dict, cover_pixmap: QPixmap, book_state: dict, is_favorite: bool = False):
         super().__init__()
@@ -177,7 +178,7 @@ class BookCard(QFrame):
 
     @property
     def is_recently_added(self) -> bool:
-        """Hiç açılmamış ve son 14 gün içinde kütüphaneye/diske eklenmiş kitapları belirler."""
+        """Identify unopened books added within the last 14 days."""
         page = self.book_state.get("page", 0)
         last_opened = self.book_state.get("last_opened", 0)
         if page > 0 or last_opened > 0 or self._file_added_ts <= 0:
@@ -201,7 +202,7 @@ class BookCard(QFrame):
 
     @staticmethod
     def _elide_two_lines(text: str, font: QFont, max_width: int) -> str:
-        """Metni harf ortasından kesmeden tam 2 satıra sığdırır ve taşarsa sonuna '...' ekler."""
+        """Fit the title into two lines without splitting a word, adding an ellipsis if needed."""
         cleaned = re.sub(r"\s+", " ", (text or "")).strip()
         if not cleaned:
             return ""
@@ -237,17 +238,17 @@ class BookCard(QFrame):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(0)
 
-        # 1. Standart Kapak Görseli
+        # 1. Book cover
         self.cover_art = CoverArtwork(cover_pixmap, self.display_title)
         self.cover_art.setContextMenuPolicy(Qt.NoContextMenu)
 
-        # 2. Kitap Adı (2 satır sabit yükseklik)
+        # 2. Title with room for two lines
         self.lbl_title = QLabel()
         self.lbl_title.setObjectName("CardTitle")
         self.lbl_title.setFixedHeight(36)
         self.lbl_title.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         self.lbl_title.setContextMenuPolicy(Qt.NoContextMenu)
-        title_font = QFont("Segoe UI Variable", 9, QFont.DemiBold)
+        title_font = QFont(font_family(True), 9, QFont.DemiBold)
         title_font.setPixelSize(12)
         self.lbl_title.setFont(title_font)
         self.lbl_title.setText(self._elide_two_lines(self.display_title, title_font, self.INNER_W))
@@ -255,19 +256,19 @@ class BookCard(QFrame):
         tooltip_text = f"{self.display_title}\n{self.display_author}" if self.display_author else self.display_title
         self.lbl_title.setToolTip(tooltip_text)
 
-        # 3. Yazar Adı
+        # 3. Author
         self.lbl_author = QLabel()
         self.lbl_author.setFixedHeight(17)
         self.lbl_author.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.lbl_author.setContextMenuPolicy(Qt.NoContextMenu)
-        self.lbl_author.setStyleSheet("color: #8E929F; font-size: 11px; font-weight: 400;")
+        set_style(self.lbl_author, "color: #8E929F; font-size: 11px; font-weight: 400;")
         author_fm = QFontMetrics(self.lbl_author.font())
         elided_author = author_fm.elidedText(self.display_author, Qt.ElideRight, self.INNER_W) if self.display_author else ""
         self.lbl_author.setText(elided_author)
         if self.display_author:
             self.lbl_author.setToolTip(self.display_author)
 
-        # 4. Alt Bilgi Çubuğu (Akıllı Durum Rozeti & Sayfa Sayısı)
+        # 4. Status and page count
         footer = QHBoxLayout()
         footer.setContentsMargins(0, 0, 0, 0)
         footer.setSpacing(4)
@@ -276,7 +277,7 @@ class BookCard(QFrame):
         self.lbl_badge.setContextMenuPolicy(Qt.NoContextMenu)
         self.lbl_pages = QLabel()
         self.lbl_pages.setContextMenuPolicy(Qt.NoContextMenu)
-        self.lbl_pages.setStyleSheet("color: #64748B; font-size: 11px; font-weight: 500;")
+        set_style(self.lbl_pages, "color: #64748B; font-size: 11px; font-weight: 500;")
 
         footer.addWidget(self.lbl_badge)
         footer.addStretch()
@@ -290,7 +291,7 @@ class BookCard(QFrame):
         layout.addStretch()
         layout.addLayout(footer)
 
-        # Sağ Üst Yüzen Cam Favori Yıldızı (Doğrudan BookCard üzerinde konumlanır)
+        # Favorite control positioned over the book card
         self.btn_fav = QPushButton(self)
         self.btn_fav.setFixedSize(28, 28)
         self.btn_fav.setGeometry(12 + self.INNER_W - 28 - 8, 12 + 8, 28, 28)
@@ -303,7 +304,7 @@ class BookCard(QFrame):
         if self.is_favorite:
             self.btn_fav.setIcon(load_svg_icon("star-filled", "#FBBF24", 14))
             self.btn_fav.setToolTip(t("card.fav_remove"))
-            self.btn_fav.setStyleSheet("""
+            set_style(self.btn_fav, """
                 QPushButton {
                     background-color: rgba(12, 14, 20, 0.84);
                     border: 1px solid rgba(251, 191, 36, 0.45);
@@ -318,7 +319,7 @@ class BookCard(QFrame):
         else:
             self.btn_fav.setIcon(load_svg_icon("star", "#E4E6EB", 14))
             self.btn_fav.setToolTip(t("card.fav_add"))
-            self.btn_fav.setStyleSheet("""
+            set_style(self.btn_fav, """
                 QPushButton {
                     background-color: rgba(12, 14, 20, 0.78);
                     border: 1px solid rgba(255, 255, 255, 0.16);
@@ -348,7 +349,7 @@ class BookCard(QFrame):
 
         if percent == 100:
             self.lbl_badge.setText(t("card.completed"))
-            self.lbl_badge.setStyleSheet("""
+            set_style(self.lbl_badge, """
                 background-color: rgba(16, 185, 129, 0.14);
                 color: #34D399;
                 border: 1px solid rgba(16, 185, 129, 0.25);
@@ -359,7 +360,7 @@ class BookCard(QFrame):
             """)
         elif page > 0:
             self.lbl_badge.setText(f"%{percent} • S.{page + 1}")
-            self.lbl_badge.setStyleSheet("""
+            set_style(self.lbl_badge, """
                 background-color: rgba(59, 130, 246, 0.14);
                 color: #60A5FA;
                 border: 1px solid rgba(59, 130, 246, 0.25);
@@ -370,7 +371,7 @@ class BookCard(QFrame):
             """)
         elif self.is_recently_added:
             self.lbl_badge.setText(t("card.new"))
-            self.lbl_badge.setStyleSheet("""
+            set_style(self.lbl_badge, """
                 background-color: rgba(99, 102, 241, 0.16);
                 color: #A5B4FC;
                 border: 1px solid rgba(99, 102, 241, 0.30);
@@ -382,7 +383,7 @@ class BookCard(QFrame):
         else:
             unread_txt = "Okunmadı" if Translator.get_language() == "tr" else "Unread"
             self.lbl_badge.setText(unread_txt)
-            self.lbl_badge.setStyleSheet("""
+            set_style(self.lbl_badge, """
                 background-color: rgba(255, 255, 255, 0.04);
                 color: #71717A;
                 border: 1px solid rgba(255, 255, 255, 0.06);

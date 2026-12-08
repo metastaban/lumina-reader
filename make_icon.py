@@ -4,7 +4,7 @@ from PIL import Image
 os.makedirs("assets/icons", exist_ok=True)
 img = Image.open("logo.png").convert("RGBA")
 
-# Kare değilse şeffaf tuval üzerinde ortalayarak kareye tamamlar
+# Center non-square images on a transparent square canvas.
 side = max(img.size)
 square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
 square.paste(img, ((side - img.width) // 2, (side - img.height) // 2))

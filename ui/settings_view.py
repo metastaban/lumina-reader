@@ -3,9 +3,10 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame,
     QScrollArea, QColorDialog, QGridLayout
 )
-from PySide6.QtGui import QColor, QCursor
+from PySide6.QtGui import QColor, QCursor, QPainter, QPixmap
 from PySide6.QtCore import Qt, Signal
 from config.settings import READING_PRESETS, CACHE_DIR
+from ui.theme import COLORS, set_style, set_icon_label
 from config.i18n import SUPPORTED_LANGUAGES, detect_system_language, t
 from ui.components import load_svg_icon, SegmentedControl, ModernComboBox
 
@@ -13,6 +14,7 @@ from ui.components import load_svg_icon, SegmentedControl, ModernComboBox
 class SettingsView(QWidget):
     back_to_library = Signal()
     language_changed = Signal(str)
+    appearance_changed = Signal()
     libraries_modified = Signal()
 
     def __init__(self, settings, cache_service):
@@ -25,7 +27,7 @@ class SettingsView(QWidget):
     def _make_divider() -> QFrame:
         line = QFrame()
         line.setFixedHeight(1)
-        line.setStyleSheet("background-color: rgba(255, 255, 255, 0.05);")
+        set_style(line, "background-color: rgba(255, 255, 255, 0.05);")
         return line
 
     def _build_ui(self):
@@ -33,31 +35,15 @@ class SettingsView(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        # Üst Bar
-        top_bar = QFrame()
-        top_bar.setObjectName("ReaderTopBar")
-        top_bar.setFixedHeight(56)
-        tb = QHBoxLayout(top_bar)
-        tb.setContentsMargins(24, 0, 24, 0)
-
-        self.btn_back = QPushButton(f" {t('settings.back')}")
-        self.btn_back.setIcon(load_svg_icon("chevron-left", "#E4E6EB", 16))
-        self.btn_back.setObjectName("GhostBtn")
-        self.btn_back.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_back.clicked.connect(self.back_to_library.emit)
-
-        tb.addWidget(self.btn_back)
-        tb.addStretch()
-
-        # Kaydırılabilir İçerik Alanı
+        # Toolbar
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setObjectName("LibraryScroll")
 
         outer = QWidget()
-        outer.setStyleSheet("background: transparent;")
+        set_style(outer, "background: transparent;")
         outer_layout = QHBoxLayout(outer)
-        outer_layout.setContentsMargins(32, 28, 32, 44)
+        outer_layout.setContentsMargins(24, 28, 24, 44)
 
         center_col = QWidget()
         center_col.setMaximumWidth(800)
@@ -68,16 +54,18 @@ class SettingsView(QWidget):
         header_box = QVBoxLayout()
         header_box.setSpacing(4)
         self.lbl_page_title = QLabel(t("settings.title"))
-        self.lbl_page_title.setStyleSheet("font-size: 26px; font-weight: 700; color: #F8FAFC; letter-spacing: -0.4px;")
+        self.lbl_page_title.setObjectName("EditorialTitle")
         self.lbl_page_sub = QLabel(t("settings.subtitle"))
-        self.lbl_page_sub.setStyleSheet("font-size: 13px; color: #64748B;")
+        self.lbl_page_sub.setObjectName("PageDescription")
+        self.lbl_page_sub.setWordWrap(True)
         header_box.addWidget(self.lbl_page_title)
         header_box.addWidget(self.lbl_page_sub)
 
         col_layout.addLayout(header_box)
         col_layout.addSpacing(2)
+        self._add_appearance_card(col_layout)
 
-        # --- KART 1: GENEL VE DİL ---
+        # --- General and language settings ---
         self.card_general = QFrame()
         self.card_general.setObjectName("SettingsCard")
         g_layout = QVBoxLayout(self.card_general)
@@ -93,10 +81,10 @@ class SettingsView(QWidget):
         lang_info = QVBoxLayout()
         lang_info.setSpacing(3)
         self.lbl_lang_title = QLabel(t("settings.lang.label"))
-        self.lbl_lang_title.setStyleSheet("font-size: 13.5px; font-weight: 600; color: #F1F5F9;")
+        set_style(self.lbl_lang_title, "font-size: 13.5px; font-weight: 600; color: #F1F5F9;")
         self.lbl_lang_desc = QLabel()
         self.lbl_lang_desc.setWordWrap(True)
-        self.lbl_lang_desc.setStyleSheet("font-size: 12px; color: #94A3B8;")
+        set_style(self.lbl_lang_desc, "font-size: 12px; color: #94A3B8;")
         lang_info.addWidget(self.lbl_lang_title)
         lang_info.addWidget(self.lbl_lang_desc)
 
@@ -114,7 +102,7 @@ class SettingsView(QWidget):
         g_layout.addLayout(lang_row)
         col_layout.addWidget(self.card_general)
 
-        # --- KART 2: OKUMA VARSAYILANLARI ---
+        # --- Reading defaults ---
         self.card_reading = QFrame()
         self.card_reading.setObjectName("SettingsCard")
         r_layout = QVBoxLayout(self.card_reading)
@@ -130,10 +118,10 @@ class SettingsView(QWidget):
         fit_info = QVBoxLayout()
         fit_info.setSpacing(3)
         self.lbl_fit_title = QLabel(t("settings.fit.label"))
-        self.lbl_fit_title.setStyleSheet("font-size: 13.5px; font-weight: 600; color: #F1F5F9;")
+        set_style(self.lbl_fit_title, "font-size: 13.5px; font-weight: 600; color: #F1F5F9;")
         self.lbl_fit_desc = QLabel(t("settings.fit.desc"))
         self.lbl_fit_desc.setWordWrap(True)
-        self.lbl_fit_desc.setStyleSheet("font-size: 12px; color: #94A3B8;")
+        set_style(self.lbl_fit_desc, "font-size: 12px; color: #94A3B8;")
         fit_info.addWidget(self.lbl_fit_title)
         fit_info.addWidget(self.lbl_fit_desc)
 
@@ -156,10 +144,10 @@ class SettingsView(QWidget):
         lay_info = QVBoxLayout()
         lay_info.setSpacing(3)
         self.lbl_lay_title = QLabel(t("settings.layout.label"))
-        self.lbl_lay_title.setStyleSheet("font-size: 13.5px; font-weight: 600; color: #F1F5F9;")
+        set_style(self.lbl_lay_title, "font-size: 13.5px; font-weight: 600; color: #F1F5F9;")
         self.lbl_lay_desc = QLabel(t("settings.layout.desc"))
         self.lbl_lay_desc.setWordWrap(True)
-        self.lbl_lay_desc.setStyleSheet("font-size: 12px; color: #94A3B8;")
+        set_style(self.lbl_lay_desc, "font-size: 12px; color: #94A3B8;")
         lay_info.addWidget(self.lbl_lay_title)
         lay_info.addWidget(self.lbl_lay_desc)
 
@@ -179,9 +167,10 @@ class SettingsView(QWidget):
         theme_hdr = QVBoxLayout()
         theme_hdr.setSpacing(3)
         self.lbl_theme_title = QLabel(t("settings.theme.label"))
-        self.lbl_theme_title.setStyleSheet("font-size: 13.5px; font-weight: 600; color: #F1F5F9;")
+        set_style(self.lbl_theme_title, "font-size: 13.5px; font-weight: 600; color: #F1F5F9;")
         self.lbl_theme_desc = QLabel(t("settings.theme.desc"))
-        self.lbl_theme_desc.setStyleSheet("font-size: 12px; color: #94A3B8;")
+        self.lbl_theme_desc.setWordWrap(True)
+        set_style(self.lbl_theme_desc, "font-size: 12px; color: #94A3B8;")
         theme_hdr.addWidget(self.lbl_theme_title)
         theme_hdr.addWidget(self.lbl_theme_desc)
         r_layout.addLayout(theme_hdr)
@@ -216,7 +205,7 @@ class SettingsView(QWidget):
 
         col_layout.addWidget(self.card_reading)
 
-        # --- KART 3: KÜTÜPHANE VE DEPOLAMA ---
+        # --- Library and storage settings ---
         self.card_storage = QFrame()
         self.card_storage.setObjectName("SettingsCard")
         s_layout = QVBoxLayout(self.card_storage)
@@ -228,7 +217,7 @@ class SettingsView(QWidget):
         s_layout.addWidget(self.lbl_sec_storage)
 
         self.lbl_libs_title = QLabel(t("settings.libs.label"))
-        self.lbl_libs_title.setStyleSheet("font-size: 13.5px; font-weight: 600; color: #F1F5F9;")
+        set_style(self.lbl_libs_title, "font-size: 13.5px; font-weight: 600; color: #F1F5F9;")
         s_layout.addWidget(self.lbl_libs_title)
 
         self.libs_list_layout = QVBoxLayout()
@@ -242,10 +231,10 @@ class SettingsView(QWidget):
         cache_info = QVBoxLayout()
         cache_info.setSpacing(3)
         self.lbl_cache_title = QLabel(t("settings.cache.label"))
-        self.lbl_cache_title.setStyleSheet("font-size: 13.5px; font-weight: 600; color: #F1F5F9;")
+        set_style(self.lbl_cache_title, "font-size: 13.5px; font-weight: 600; color: #F1F5F9;")
         self.lbl_cache_desc = QLabel()
         self.lbl_cache_desc.setWordWrap(True)
-        self.lbl_cache_desc.setStyleSheet("font-size: 12px; color: #94A3B8;")
+        set_style(self.lbl_cache_desc, "font-size: 12px; color: #94A3B8;")
         cache_info.addWidget(self.lbl_cache_title)
         cache_info.addWidget(self.lbl_cache_desc)
 
@@ -290,9 +279,9 @@ class SettingsView(QWidget):
             row = QHBoxLayout()
             row.setContentsMargins(0, 3, 0, 3)
             lbl_action = QLabel(t(key))
-            lbl_action.setStyleSheet("font-size: 13px; color: #E2E8F0;")
+            set_style(lbl_action, "font-size: 13px; color: #E2E8F0;")
             lbl_key = QLabel(combo_str)
-            lbl_key.setStyleSheet("""
+            set_style(lbl_key, """
                 background-color: #090A0F;
                 color: #93C5FD;
                 border: 1px solid rgba(255, 255, 255, 0.10);
@@ -317,10 +306,63 @@ class SettingsView(QWidget):
         outer_layout.addStretch()
 
         scroll.setWidget(outer)
-        root.addWidget(top_bar)
         root.addWidget(scroll, 1)
 
         self.refresh_values()
+
+    def _add_appearance_card(self, layout):
+        card = QFrame()
+        card.setObjectName("SettingsCard")
+        content = QVBoxLayout(card)
+        content.setContentsMargins(22, 18, 22, 20)
+        self.appearance_title = QLabel()
+        self.appearance_title.setObjectName("SettingsSectionTitle")
+        self.appearance_desc = QLabel()
+        self.appearance_desc.setObjectName("PageDescription")
+        self.appearance_desc.setWordWrap(True)
+        content.addWidget(self.appearance_title)
+        content.addWidget(self.appearance_desc)
+        self.appearance_combo = ModernComboBox()
+        for preference in ("system", "day", "night"):
+            self.appearance_combo.addItem(t(f"appearance.{preference}"), preference)
+        index = self.appearance_combo.findData(self.settings.get("appearance", "system"))
+        self.appearance_combo.setCurrentIndex(max(0, index))
+        self.appearance_combo.currentIndexChanged.connect(self._on_appearance_selected)
+        self.appearance_swatch = QLabel()
+        row = QHBoxLayout()
+        row.addWidget(self.appearance_combo, 1)
+        row.addWidget(self.appearance_swatch)
+        content.addLayout(row)
+        layout.addWidget(card)
+        self._translate_appearance()
+        self._show_appearance_swatch()
+
+    def _translate_appearance(self):
+        self.appearance_title.setText(t("appearance.title"))
+        self.appearance_desc.setText(t("appearance.description"))
+        for index, key in enumerate(("system", "day", "night")):
+            self.appearance_combo.setItemText(index, t(f"appearance.{key}"))
+
+    def _show_appearance_swatch(self):
+        mode = self.appearance_combo.currentData()
+        tones = ("day", "night") if mode == "system" else (mode,)
+        preview = QPixmap(112, 34)
+        painter = QPainter(preview)
+        width = 112 // len(tones)
+        for index, name in enumerate(tones):
+            colors = COLORS[name]
+            x = index * width
+            painter.fillRect(x, 0, width, 34, QColor(colors["canvas"]))
+            painter.fillRect(x + 6, 6, width - 12, 22, QColor(colors["surface"]))
+            painter.fillRect(x + 11, 12, width // 2 - 5, 3, QColor(colors["text"]))
+            painter.fillRect(x + 11, 19, width // 2 + 2, 3, QColor(colors["accent"]))
+        painter.end()
+        self.appearance_swatch.setPixmap(preview)
+
+    def _on_appearance_selected(self):
+        self.settings.set("appearance", self.appearance_combo.currentData())
+        self._show_appearance_swatch()
+        self.appearance_changed.emit()
 
     def _on_language_selected(self):
         code = self.lang_combo.currentData()
@@ -358,7 +400,7 @@ class SettingsView(QWidget):
             label_base = t("preset." + preset["key"])
             btn.setText(f"✓  {label_base}" if is_active else f"Aa  {label_base}")
             border_css = "2px solid #3B82F6" if is_active else "1px solid rgba(255, 255, 255, 0.14)"
-            btn.setStyleSheet(f"""
+            set_style(btn, f"""
                 QPushButton {{
                     background-color: {bg_hex};
                     color: {fg_hex};
@@ -371,7 +413,7 @@ class SettingsView(QWidget):
                 QPushButton:hover {{
                     border: 1.5px solid #60A5FA;
                 }}
-            """)
+            """, literal_colors=(bg_hex, fg_hex))
 
     def _sync_color_buttons(self):
         self._sync_preset_styles()
@@ -393,8 +435,8 @@ class SettingsView(QWidget):
                 border-color: rgba(59, 130, 246, 0.45);
             }}
         """
-        self.btn_bg_color.setStyleSheet(swatch_qss.format(swatch=bg_hex))
-        self.btn_fg_color.setStyleSheet(swatch_qss.format(swatch=fg_hex))
+        set_style(self.btn_bg_color, swatch_qss.format(swatch=bg_hex), literal_colors=(bg_hex,))
+        set_style(self.btn_fg_color, swatch_qss.format(swatch=fg_hex), literal_colors=(fg_hex,))
 
     def _get_cache_size_str(self) -> str:
         from services.tts_service import TTS_CACHE_DIR
@@ -433,13 +475,13 @@ class SettingsView(QWidget):
         libs = self.settings.get_libraries()
         if not libs:
             lbl_empty = QLabel(t("settings.libs.empty"))
-            lbl_empty.setStyleSheet("font-size: 12px; color: #64748B; padding: 4px 0;")
+            set_style(lbl_empty, "font-size: 12px; color: #64748B; padding: 4px 0;")
             self.libs_list_layout.addWidget(lbl_empty)
             return
 
         for lib in libs:
             row_frame = QFrame()
-            row_frame.setStyleSheet(
+            set_style(row_frame,
                 "background-color: #090A0F; border: 1px solid rgba(255,255,255,0.06); border-radius: 10px;"
             )
             rl = QHBoxLayout(row_frame)
@@ -449,20 +491,20 @@ class SettingsView(QWidget):
             ico_lbl = QLabel()
             ico_lbl.setFixedSize(30, 30)
             ico_lbl.setAlignment(Qt.AlignCenter)
-            ico_lbl.setStyleSheet(
+            set_style(ico_lbl,
                 "background-color: rgba(59, 130, 246, 0.12); "
                 "border: 1px solid rgba(59, 130, 246, 0.22); "
                 "border-radius: 7px;"
             )
-            ico_lbl.setPixmap(load_svg_icon("folder", "#60A5FA", 15).pixmap(15, 15))
+            set_icon_label(ico_lbl, load_svg_icon("folder", "#60A5FA", 15), 15)
 
             info_col = QVBoxLayout()
             info_col.setSpacing(2)
             sub_txt = t("settings.libs.sub_yes") if lib.get("include_subfolders") else t("settings.libs.sub_no")
             lbl_name = QLabel(f"{lib['name']}  •  {len(lib.get('books', []))} PDF  ({sub_txt})")
-            lbl_name.setStyleSheet("font-size: 13px; font-weight: 600; color: #F1F5F9;")
+            set_style(lbl_name, "font-size: 13px; font-weight: 600; color: #F1F5F9;")
             lbl_path = QLabel(lib["folder_path"])
-            lbl_path.setStyleSheet("font-size: 11.5px; color: #64748B;")
+            set_style(lbl_path, "font-size: 11.5px; color: #64748B;")
             info_col.addWidget(lbl_name)
             info_col.addWidget(lbl_path)
 
@@ -490,7 +532,7 @@ class SettingsView(QWidget):
         self.retranslate_ui()
 
     def retranslate_ui(self):
-        self.btn_back.setText(f" {t('settings.back')}")
+        self._translate_appearance()
         self.lbl_page_title.setText(t("settings.title"))
         self.lbl_page_sub.setText(t("settings.subtitle"))
 

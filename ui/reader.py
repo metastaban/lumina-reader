@@ -14,6 +14,7 @@ from PySide6.QtGui import (
 from PySide6.QtCore import Qt, Signal, QPoint, QPointF, QRectF, QThreadPool, QTimer, QUrl, QEvent
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 from config.settings import READING_PRESETS, HIGHLIGHT_COLORS
+from ui.theme import palette_color, set_style
 from config.i18n import t
 from services.pdf_service import PdfOpenError
 from services.reading_session import ReadingSession
@@ -37,7 +38,7 @@ class JumpToPageDialog(QDialog):
         layout.setSpacing(14)
 
         lbl = QLabel(t("dialog.jump.label", total=total))
-        lbl.setStyleSheet("color: #F8FAFC; font-size: 13px; font-weight: 500;")
+        set_style(lbl, "color: #F8FAFC; font-size: 13px; font-weight: 500;")
         layout.addWidget(lbl)
 
         self.input_field = QLineEdit(str(current))
@@ -568,7 +569,7 @@ class ChapterSegmentedScrubber(QFrame):
             sx = int(sr * w)
             ex = int(er * w)
             sw = max(2, ex - sx - int(gap))
-            painter.fillRect(QRectF(sx, 0, sw, h), QColor(59, 130, 246, 220))
+            painter.fillRect(QRectF(sx, 0, sw, h), QColor(palette_color("action")))
         painter.setClipping(False)
 
         for bp in self.bookmarks:
@@ -667,11 +668,11 @@ class ReaderView(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        # --- YENİ MİNİMALİST ÜST BAR ---
+        # --- Reader toolbar ---
         self.top_bar = QFrame()
         self.top_bar.setObjectName("ReaderTopBar")
         self.top_bar.setFixedHeight(50)
-        self.top_bar.setStyleSheet("""
+        set_style(self.top_bar, """
             QFrame#ReaderTopBar {
                 background: transparent;
                 border: none;
@@ -701,7 +702,7 @@ class ReaderView(QWidget):
         self.btn_back.setFixedSize(36, 36)
         self.btn_back.setToolTip(t("reader.back"))
         self.btn_back.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_back.setStyleSheet(btn_qss)
+        set_style(self.btn_back, btn_qss)
         self.btn_back.clicked.connect(self.close_book)
 
         self.btn_toc = QPushButton()
@@ -710,7 +711,7 @@ class ReaderView(QWidget):
         self.btn_toc.setToolTip(t("reader.toc_tooltip"))
         self.btn_toc.setCheckable(True)
         self.btn_toc.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_toc.setStyleSheet(btn_qss)
+        set_style(self.btn_toc, btn_qss)
         self.btn_toc.clicked.connect(self._toggle_toc)
 
         title_wrap = QWidget()
@@ -722,11 +723,11 @@ class ReaderView(QWidget):
 
         self.lbl_book_title = QLabel("")
         self.lbl_book_title.setAlignment(Qt.AlignCenter)
-        self.lbl_book_title.setStyleSheet("font-size: 13.5px; font-weight: 600; color: #F1F5F9; letter-spacing: 0.3px;")
+        set_style(self.lbl_book_title, "font-family: @editorial; font-size: 17px; font-weight: 600; color: #F1F5F9;")
 
         self.lbl_chapter_pill = QLabel("")
         self.lbl_chapter_pill.setAlignment(Qt.AlignCenter)
-        self.lbl_chapter_pill.setStyleSheet("font-size: 11.5px; color: #94A3B8; font-weight: 500;")
+        set_style(self.lbl_chapter_pill, "font-size: 11.5px; color: #94A3B8; font-weight: 500;")
 
         tw_layout.addWidget(self.lbl_book_title)
         tw_layout.addWidget(self.lbl_chapter_pill)
@@ -736,7 +737,7 @@ class ReaderView(QWidget):
         self.btn_search.setFixedSize(36, 36)
         self.btn_search.setToolTip(t("reader.search_tooltip"))
         self.btn_search.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_search.setStyleSheet(btn_qss)
+        set_style(self.btn_search, btn_qss)
         self.btn_search.clicked.connect(self.open_book_search)
 
         self.btn_bookmark = QPushButton()
@@ -744,14 +745,14 @@ class ReaderView(QWidget):
         self.btn_bookmark.setFixedSize(36, 36)
         self.btn_bookmark.setToolTip(t("reader.bookmark_add"))
         self.btn_bookmark.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_bookmark.setStyleSheet(btn_qss)
+        set_style(self.btn_bookmark, btn_qss)
         self.btn_bookmark.clicked.connect(self.toggle_current_bookmark)
 
         self.btn_fav = QPushButton()
         self.btn_fav.setIcon(load_svg_icon("star", "#A1A1AA", 17))
         self.btn_fav.setFixedSize(36, 36)
         self.btn_fav.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_fav.setStyleSheet(btn_qss)
+        set_style(self.btn_fav, btn_qss)
         self.btn_fav.clicked.connect(self._toggle_current_favorite)
 
         self.btn_tts = QPushButton()
@@ -760,7 +761,7 @@ class ReaderView(QWidget):
         self.btn_tts.setToolTip(t("reader.listen_tooltip"))
         self.btn_tts.setCheckable(True)
         self.btn_tts.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_tts.setStyleSheet(btn_qss)
+        set_style(self.btn_tts, btn_qss)
         self.btn_tts.clicked.connect(self.toggle_tts)
 
         self.btn_dual = QPushButton()
@@ -770,7 +771,7 @@ class ReaderView(QWidget):
         self.btn_dual.setCheckable(True)
         self.btn_dual.setChecked(self.settings.get("dual_page", False))
         self.btn_dual.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_dual.setStyleSheet(btn_qss)
+        set_style(self.btn_dual, btn_qss)
         self.btn_dual.clicked.connect(self._toggle_dual_page)
 
         self.btn_appearance = QPushButton()
@@ -778,7 +779,7 @@ class ReaderView(QWidget):
         self.btn_appearance.setFixedSize(36, 36)
         self.btn_appearance.setToolTip(t("reader.appearance_tooltip"))
         self.btn_appearance.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_appearance.setStyleSheet(btn_qss)
+        set_style(self.btn_appearance, btn_qss)
         self.btn_appearance.clicked.connect(self._open_appearance_popover)
 
         self.btn_fs = QPushButton()
@@ -786,9 +787,24 @@ class ReaderView(QWidget):
         self.btn_fs.setFixedSize(36, 36)
         self.btn_fs.setToolTip(t("reader.fullscreen_tooltip"))
         self.btn_fs.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_fs.setStyleSheet(btn_qss)
+        set_style(self.btn_fs, btn_qss)
         self.btn_fs.clicked.connect(self.toggle_fullscreen.emit)
 
+        self.btn_more = QPushButton()
+        self.btn_more.setIcon(load_svg_icon("more"))
+        self.btn_more.setObjectName("ReaderMore")
+        self.btn_more.setFixedSize(36, 36)
+        self.btn_more.setAccessibleName(t("reader.more"))
+        self.btn_more.setToolTip(t("reader.more"))
+        self._overflow_tools = (
+            (self.btn_fav, "card.fav_add"),
+            (self.btn_tts, "reader.listen_tooltip"),
+            (self.btn_dual, "reader.dual_tooltip"),
+            (self.btn_fs, "reader.fullscreen_tooltip"),
+        )
+        self._overflow_menu = QMenu(self.btn_more)
+        self._overflow_menu.aboutToShow.connect(self._refresh_overflow_menu)
+        self.btn_more.setMenu(self._overflow_menu)
         tb.addWidget(self.btn_back)
         tb.addWidget(self.btn_toc)
         tb.addStretch()
@@ -801,12 +817,14 @@ class ReaderView(QWidget):
         tb.addWidget(self.btn_dual)
         tb.addWidget(self.btn_appearance)
         tb.addWidget(self.btn_fs)
+        tb.addWidget(self.btn_more)
+        self.btn_more.hide()
 
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
 
-        # Yan Çekmece
+        # Side drawer
         self.toc_drawer = QFrame()
         self.toc_drawer.setObjectName("TocDrawer")
         self.toc_drawer.setFixedWidth(308)
@@ -831,14 +849,14 @@ class ReaderView(QWidget):
         self.notes_list.setObjectName("DrawerList")
         self.notes_list.setSpacing(6)
         self.notes_list.setSelectionMode(QListWidget.NoSelection)
-        self.notes_list.setStyleSheet("QListWidget#DrawerList::item { padding: 0px; background: transparent; }")
+        set_style(self.notes_list, "QListWidget#DrawerList::item { padding: 0px; background: transparent; }")
 
         self.side_tabs.addTab(self.toc_tree, t("drawer.tab.toc"))
         self.side_tabs.addTab(self.bookmarks_list, t("drawer.tab.bookmarks", count=0))
         self.side_tabs.addTab(self.notes_list, t("drawer.tab.notes", count=0))
         toc_layout.addWidget(self.side_tabs)
 
-        # Ana Kanvas
+        # Reading canvas
         self.canvas_wrapper = QWidget()
         self.canvas_wrapper.setMouseTracking(True)
         cw_layout = QVBoxLayout(self.canvas_wrapper)
@@ -900,7 +918,7 @@ class ReaderView(QWidget):
         self.btn_float_prev = QPushButton(self.canvas_wrapper)
         self.btn_float_prev.setIcon(load_svg_icon("chevron-left", "#F8FAFC", 18))
         self.btn_float_prev.setFixedSize(42, 42)
-        self.btn_float_prev.setStyleSheet(float_arrow_qss)
+        set_style(self.btn_float_prev, float_arrow_qss)
         self.btn_float_prev.setToolTip(t("reader.nav_prev"))
         self.btn_float_prev.setCursor(QCursor(Qt.PointingHandCursor))
         self.btn_float_prev.clicked.connect(self.prev_page)
@@ -909,7 +927,7 @@ class ReaderView(QWidget):
         self.btn_float_next = QPushButton(self.canvas_wrapper)
         self.btn_float_next.setIcon(load_svg_icon("chevron-right", "#F8FAFC", 18))
         self.btn_float_next.setFixedSize(42, 42)
-        self.btn_float_next.setStyleSheet(float_arrow_qss)
+        set_style(self.btn_float_next, float_arrow_qss)
         self.btn_float_next.setToolTip(t("reader.nav_next"))
         self.btn_float_next.setCursor(QCursor(Qt.PointingHandCursor))
         self.btn_float_next.clicked.connect(self.next_page)
@@ -929,7 +947,7 @@ class ReaderView(QWidget):
         self.btn_exit_fs = QPushButton(self.canvas_wrapper)
         self.btn_exit_fs.setIcon(load_svg_icon("minimize", "#F4F4F5", 17))
         self.btn_exit_fs.setFixedSize(40, 40)
-        self.btn_exit_fs.setStyleSheet(btn_fs_qss)
+        set_style(self.btn_exit_fs, btn_fs_qss)
         self.btn_exit_fs.setToolTip(t("reader.exit_fullscreen_tooltip"))
         self.btn_exit_fs.setCursor(QCursor(Qt.PointingHandCursor))
         self.btn_exit_fs.clicked.connect(self.toggle_fullscreen.emit)
@@ -937,7 +955,7 @@ class ReaderView(QWidget):
 
         self.lbl_fs_status = QLabel("%0  •  1 / 1", self.canvas_wrapper)
         self.lbl_fs_status.setAlignment(Qt.AlignCenter)
-        self.lbl_fs_status.setStyleSheet("""
+        set_style(self.lbl_fs_status, """
             background-color: rgba(14, 16, 23, 0.85);
             color: #F8FAFC;
             border: 1px solid rgba(255, 255, 255, 0.12);
@@ -959,11 +977,11 @@ class ReaderView(QWidget):
         self.tts_bar.auto_next_toggled.connect(lambda v: self.settings.set("tts_auto_next", v))
         self.tts_bar.word_track_toggled.connect(self._on_tts_word_track_toggled)
 
-        # --- BÖLÜM HARİTALI ALT BAR (SCRUBBER) ---
+        # --- Chapter scrubber ---
         self.bottom_bar_wrap = QFrame()
         self.bottom_bar_wrap.setObjectName("ReaderBottomBar")
         self.bottom_bar_wrap.setFixedHeight(50)
-        self.bottom_bar_wrap.setStyleSheet("""
+        set_style(self.bottom_bar_wrap, """
             QFrame#ReaderBottomBar {
                 background: transparent;
                 border: none;
@@ -979,7 +997,7 @@ class ReaderView(QWidget):
 
         self.btn_jump_page = QPushButton()
         self.btn_jump_page.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_jump_page.setStyleSheet("""
+        set_style(self.btn_jump_page, """
             QPushButton {
                 background-color: transparent;
                 color: #94A3B8;
@@ -1019,8 +1037,19 @@ class ReaderView(QWidget):
         self.popover.preserve_images_changed.connect(self._on_preserve_images_changed)
         self.popover.fit_mode_changed.connect(self._on_fit_mode_changed)
         self.popover.zoom_step.connect(self.step_zoom)
+        self._name_reader_tools()
+
+    def _name_reader_tools(self):
+        for button in (
+            self.btn_back, self.btn_toc, self.btn_search, self.btn_tts,
+            self.btn_dual, self.btn_appearance, self.btn_fs, self.btn_exit_fs,
+            self.btn_float_prev, self.btn_float_next,
+        ):
+            button.setAccessibleName(button.toolTip())
 
     def retranslate_ui(self):
+        self.btn_more.setAccessibleName(t("reader.more"))
+        self.btn_more.setToolTip(t("reader.more"))
         self._translate_previous_location()
         self.btn_back.setToolTip(t("reader.back"))
         self.btn_toc.setToolTip(t("reader.toc_tooltip"))
@@ -1032,6 +1061,7 @@ class ReaderView(QWidget):
         self.btn_exit_fs.setToolTip(t("reader.exit_fullscreen_tooltip"))
         self.btn_float_prev.setToolTip(t("reader.nav_prev"))
         self.btn_float_next.setToolTip(t("reader.nav_next"))
+        self._name_reader_tools()
         self.side_tabs.setTabText(0, t("drawer.tab.toc"))
         self.search_overlay.retranslate_ui()
         self.selection_toolbar.retranslate_ui()
@@ -1052,7 +1082,7 @@ class ReaderView(QWidget):
             self.jump_to_page(p - 1)
 
     # =========================================================================
-    # FARE ETKİLEŞİMLERİ, YÜZEN KENAR OKLARI VE TAM EKRAN HUD OTOMATİK GİZLEME
+    # Mouse handling, floating arrows, and fullscreen overlay
     # =========================================================================
     def eventFilter(self, watched, event):
         etype = event.type()
@@ -1158,7 +1188,7 @@ class ReaderView(QWidget):
             self.prev_page()
 
     # =========================================================================
-    # KİTAP İÇİ METİN ARAMA (CTRL+F - ASENKRON WORKER)
+    # Asynchronous in-book search (Ctrl+F)
     # =========================================================================
     def _cancel_active_search_worker(self):
         self._search_request_id += 1
@@ -1281,7 +1311,7 @@ class ReaderView(QWidget):
                 self.canvas.ensureVisible(pt.x(), pt.y(), 80, 140)
 
     # =========================================================================
-    # SESLİ OKUMA (TTS)
+    # Text-to-speech
     # =========================================================================
     def toggle_tts(self):
         if self.tts_active:
@@ -1512,7 +1542,7 @@ class ReaderView(QWidget):
             self._clear_tts_word_highlights()
 
     # =========================================================================
-    # SAYFA ÇİZİMİ, ÖNBELLEK, SEÇİM VE SAĞ TIK MENÜSÜ
+    # Page rendering, caching, selection, and context menus
     # =========================================================================
     def _create_sheet_label(self):
         sheet = PageSheetLabel()
@@ -1946,7 +1976,12 @@ class ReaderView(QWidget):
         self._reading_session = ReadingSession()
         self._sync_reading_activity()
 
-        self.full_book_title = state.get("title") or os.path.splitext(os.path.basename(file_path))[0]
+        catalog_title = next(
+            (book.get("title") for book in self.settings.get_books_for_library("all")
+             if book.get("file_path") == file_path),
+            "",
+        )
+        self.full_book_title = state.get("title") or catalog_title or os.path.splitext(os.path.basename(file_path))[0]
         self._refresh_elided_title()
         self._sync_favorite_button()
         self._sync_bookmark_button()
@@ -2149,7 +2184,7 @@ class ReaderView(QWidget):
         self._queue_neighbor_prefetch(lp, show_dual_canvas)
 
     # -------------------------------------------------------------------------
-    # ÖN YÜKLEME (PREFETCH) MANTIĞI
+    # Page prefetch
     # -------------------------------------------------------------------------
     def _queue_neighbor_prefetch(self, left_p: int, show_dual_canvas: bool):
         total = self.pdf_service.page_count
@@ -2212,7 +2247,7 @@ class ReaderView(QWidget):
             self.cache_service.put_page_pixmap((path, page_num, zoom, fg, bg, dpr, preserve), pix)
 
     # -------------------------------------------------------------------------
-    # GÖRÜNÜM VE YERLEŞİM DEĞİŞİKLİKLERİ
+    # Appearance and layout
     # -------------------------------------------------------------------------
     def _sync_active_chapter_ui(self):
         active_title = ""
@@ -2397,8 +2432,20 @@ class ReaderView(QWidget):
         if self.settings.get("fit_mode") != "manual":
             self.request_render()
 
+    def _refresh_overflow_menu(self):
+        self._overflow_menu.clear()
+        for button, key in self._overflow_tools:
+            action = self._overflow_menu.addAction(button.icon(), t(key))
+            action.setCheckable(button.isCheckable())
+            action.setChecked(button.isChecked())
+            action.triggered.connect(button.click)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        narrow = self.width() < 860
+        self.btn_more.setVisible(narrow)
+        for button, _ in self._overflow_tools:
+            button.setVisible(not narrow)
         self._refresh_elided_title()
         QTimer.singleShot(0, self._position_floating_overlays)
         if self.pdf_service.page_count > 0 and self.settings.get("fit_mode") != "manual":

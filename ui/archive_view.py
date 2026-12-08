@@ -6,8 +6,9 @@ from PySide6.QtWidgets import (
     QLineEdit, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
     QDialog, QSpinBox, QMessageBox, QMenu, QProgressBar, QCalendarWidget, QFileDialog
 )
-from PySide6.QtGui import QCursor, QAction, QColor, QDesktopServices
+from PySide6.QtGui import QCursor, QAction, QColor, QDesktopServices, QFontMetrics
 from PySide6.QtCore import Qt, Signal, QDate, QPoint, QUrl
+from ui.theme import ink, set_style, set_icon_label
 from config.i18n import t
 from config.text_search import search_key, sort_key
 from config.archive_io import (
@@ -21,7 +22,7 @@ from ui.import_preview_dialog import ImportPreviewDialog
 
 
 class _NumericSortItem(QTableWidgetItem):
-    """Sayısal veya özel anahtar değerine göre doğru sıralama yapan tablo hücresi."""
+    """Table item with a numeric or custom sorting key."""
 
     def __init__(self, text: str = "", sort_key=0):
         super().__init__(text)
@@ -37,12 +38,12 @@ class _NumericSortItem(QTableWidgetItem):
 
 
 class _DateCalendarPopup(QFrame):
-    """Gelecek tarihleri kilitleyen, Obsidian Glass temalı açılır takvim bileşeni."""
+    """Date picker that prevents selecting a future completion date."""
     date_picked = Signal(QDate)
 
     def __init__(self, parent=None):
         super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint)
-        self.setStyleSheet("""
+        set_style(self, """
             QFrame {
                 background-color: #141722;
                 border: 1px solid rgba(255, 255, 255, 0.14);
@@ -57,7 +58,7 @@ class _DateCalendarPopup(QFrame):
         self.cal.setVerticalHeaderFormat(QCalendarWidget.NoVerticalHeader)
         self.cal.setMinimumDate(QDate(1900, 1, 1))
         self.cal.setMaximumDate(QDate.currentDate())
-        self.cal.setStyleSheet("""
+        set_style(self.cal, """
             QCalendarWidget QWidget {
                 background-color: #141722;
                 color: #E4E6EB;
@@ -107,7 +108,7 @@ class _DateCalendarPopup(QFrame):
 
 
 class ArchiveBookDialog(QDialog):
-    """Fiziksel kitap ekleme/düzenleme ve dijital kitap arşiv bilgisi düzenleme penceresi."""
+    """Edit a physical book or the archive information of a PDF."""
 
     def __init__(self, settings, mode: str = "add_physical", book_data: dict = None, parent=None):
         super().__init__(parent)
@@ -138,21 +139,21 @@ class ArchiveBookDialog(QDialog):
         layout.setContentsMargins(24, 22, 24, 22)
         layout.setSpacing(13)
 
-        # Başlık Satırı
+        # Header row
         hdr_row = QHBoxLayout()
         hdr_row.setSpacing(10)
         lbl_ico = QLabel()
         lbl_ico.setFixedSize(32, 32)
         lbl_ico.setAlignment(Qt.AlignCenter)
-        lbl_ico.setStyleSheet(
+        set_style(lbl_ico,
             "background-color: rgba(59, 130, 246, 0.14); "
             "border: 1px solid rgba(59, 130, 246, 0.25); border-radius: 8px;"
         )
         ico_name = "book-open" if self.mode != "edit_digital" else "edit"
-        lbl_ico.setPixmap(load_svg_icon(ico_name, "#60A5FA", 16).pixmap(16, 16))
+        set_icon_label(lbl_ico, load_svg_icon(ico_name, "#60A5FA", 16), 16)
 
         lbl_hdr = QLabel(win_title)
-        lbl_hdr.setStyleSheet("font-size: 16.5px; font-weight: 700; color: #FAFAFA;")
+        set_style(lbl_hdr, "font-size: 16.5px; font-weight: 700; color: #FAFAFA;")
         hdr_row.addWidget(lbl_ico)
         hdr_row.addWidget(lbl_hdr)
         hdr_row.addStretch()
@@ -178,23 +179,23 @@ class ArchiveBookDialog(QDialog):
             }
         """
 
-        # 1. Kitap Adı
+        # 1. Title
         lbl_title = QLabel(t("archive.dialog.field.title"))
-        lbl_title.setStyleSheet(label_css)
+        set_style(lbl_title, label_css)
         self.inp_title = QLineEdit()
         self.inp_title.setObjectName("SearchInput")
         self.inp_title.setPlaceholderText(t("archive.dialog.field.title_ph"))
         layout.addWidget(lbl_title)
         layout.addWidget(self.inp_title)
 
-        # 2. Yazar & Yayınevi (Yan Yana)
+        # 2. Author and publisher
         row_ap = QHBoxLayout()
         row_ap.setSpacing(12)
 
         col_author = QVBoxLayout()
         col_author.setSpacing(5)
         lbl_author = QLabel(t("archive.dialog.field.author"))
-        lbl_author.setStyleSheet(label_css)
+        set_style(lbl_author, label_css)
         self.inp_author = QLineEdit()
         self.inp_author.setObjectName("SearchInput")
         self.inp_author.setPlaceholderText(t("archive.dialog.field.author_ph"))
@@ -204,7 +205,7 @@ class ArchiveBookDialog(QDialog):
         col_pub = QVBoxLayout()
         col_pub.setSpacing(5)
         lbl_pub = QLabel(t("archive.dialog.field.publisher"))
-        lbl_pub.setStyleSheet(label_css)
+        set_style(lbl_pub, label_css)
         self.inp_publisher = QLineEdit()
         self.inp_publisher.setObjectName("SearchInput")
         self.inp_publisher.setPlaceholderText(t("archive.dialog.field.publisher_ph"))
@@ -215,9 +216,9 @@ class ArchiveBookDialog(QDialog):
         row_ap.addLayout(col_pub, 1)
         layout.addLayout(row_ap)
 
-        # 3. Okuma Durumu (Segmented Control)
+        # 3. Reading status control
         lbl_status = QLabel(t("archive.dialog.field.status"))
-        lbl_status.setStyleSheet(label_css)
+        set_style(lbl_status, label_css)
         self.seg_status = SegmentedControl([
             ("unread", t("archive.status.unread")),
             ("reading", t("archive.status.reading")),
@@ -228,17 +229,17 @@ class ArchiveBookDialog(QDialog):
         layout.addWidget(lbl_status)
         layout.addWidget(self.seg_status)
 
-        # 4. Güncel Sayfa & Toplam Sayfa
+        # 4. Current and total pages
         row_pages = QHBoxLayout()
         row_pages.setSpacing(12)
 
         col_cur = QVBoxLayout()
         col_cur.setSpacing(5)
         lbl_cur = QLabel(t("archive.dialog.field.current_page"))
-        lbl_cur.setStyleSheet(label_css)
+        set_style(lbl_cur, label_css)
         self.spn_current = QSpinBox()
         self.spn_current.setRange(0, 50000)
-        self.spn_current.setStyleSheet(spin_css)
+        set_style(self.spn_current, spin_css)
         self.spn_current.valueChanged.connect(self._on_current_page_edited)
         col_cur.addWidget(lbl_cur)
         col_cur.addWidget(self.spn_current)
@@ -246,11 +247,11 @@ class ArchiveBookDialog(QDialog):
         col_tot = QVBoxLayout()
         col_tot.setSpacing(5)
         lbl_tot = QLabel(t("archive.dialog.field.total_pages"))
-        lbl_tot.setStyleSheet(label_css)
+        set_style(lbl_tot, label_css)
         self.spn_total = QSpinBox()
         self.spn_total.setRange(1, 50000)
         self.spn_total.setValue(300)
-        self.spn_total.setStyleSheet(spin_css)
+        set_style(self.spn_total, spin_css)
         if self.mode == "edit_digital":
             self.spn_total.setEnabled(False)
         self.spn_total.valueChanged.connect(self._on_total_pages_edited)
@@ -261,9 +262,9 @@ class ArchiveBookDialog(QDialog):
         row_pages.addLayout(col_tot, 1)
         layout.addLayout(row_pages)
 
-        # 5. Okuma Listesi (Hızlı Seçim + Yeni Liste Yazma)
+        # 5. Choose or create a reading list.
         lbl_rlist = QLabel(t("archive.dialog.field.reading_list"))
-        lbl_rlist.setStyleSheet(label_css)
+        set_style(lbl_rlist, label_css)
         layout.addWidget(lbl_rlist)
 
         row_rlist = QHBoxLayout()
@@ -284,9 +285,9 @@ class ArchiveBookDialog(QDialog):
         row_rlist.addWidget(self.cmb_presets)
         layout.addLayout(row_rlist)
 
-        # 6. Bitirme Tarihi (Elle giriş + Takvim seçici + Bugün)
+        # 6. Completion date: text, calendar, or today
         lbl_fdate = QLabel(t("archive.dialog.field.finished_date"))
-        lbl_fdate.setStyleSheet(label_css)
+        set_style(lbl_fdate, label_css)
         layout.addWidget(lbl_fdate)
 
         row_date = QHBoxLayout()
@@ -317,11 +318,11 @@ class ArchiveBookDialog(QDialog):
 
         self.lbl_err = QLabel("")
         self.lbl_err.setWordWrap(True)
-        self.lbl_err.setStyleSheet("color: #F87171; font-size: 12px; font-weight: 500;")
+        set_style(self.lbl_err, "color: #F87171; font-size: 12px; font-weight: 500;")
         self.lbl_err.hide()
         layout.addWidget(self.lbl_err)
 
-        # Alt Aksiyon Butonları
+        # Footer actions
         btn_row = QHBoxLayout()
         btn_row.setSpacing(8)
         btn_row.addStretch()
@@ -502,7 +503,7 @@ class ArchiveBookDialog(QDialog):
 
 
 class ArchiveView(QWidget):
-    """Dijital PDF kitapları ve manuel fiziksel kitapları birleşik tabloda listeleyen ekran."""
+    """Unified table for PDF and physical books."""
     back_to_library = Signal()
     open_stats_requested = Signal()
     open_book_requested = Signal(str)
@@ -520,45 +521,7 @@ class ArchiveView(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        # Üst Navigasyon Barı (Kütüphane / Kitap Arşivi / İstatistikler)
-        top_bar = QFrame()
-        top_bar.setObjectName("ReaderTopBar")
-        top_bar.setFixedHeight(56)
-        tb = QHBoxLayout(top_bar)
-        tb.setContentsMargins(24, 0, 24, 0)
-        tb.setSpacing(10)
-
-        nav_cluster = QFrame()
-        nav_cluster.setObjectName("TopBarToolCluster")
-        nc_lay = QHBoxLayout(nav_cluster)
-        nc_lay.setContentsMargins(4, 4, 4, 4)
-        nc_lay.setSpacing(4)
-
-        self.btn_nav_library = QPushButton(f" {t('nav.library')}")
-        self.btn_nav_library.setIcon(load_svg_icon("library", "#94A3B8", 14))
-        self.btn_nav_library.setObjectName("ClusterBtn")
-        self.btn_nav_library.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_nav_library.clicked.connect(self.back_to_library.emit)
-
-        self.btn_nav_archive = QPushButton(f" {t('sidebar.book_archive')}")
-        self.btn_nav_archive.setIcon(load_svg_icon("archive", "#60A5FA", 14))
-        self.btn_nav_archive.setObjectName("ClusterBtn")
-        self.btn_nav_archive.setCheckable(True)
-        self.btn_nav_archive.setChecked(True)
-
-        self.btn_nav_stats = QPushButton(f" {t('sidebar.statistics')}")
-        self.btn_nav_stats.setIcon(load_svg_icon("bar-chart", "#94A3B8", 14))
-        self.btn_nav_stats.setObjectName("ClusterBtn")
-        self.btn_nav_stats.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_nav_stats.clicked.connect(self.open_stats_requested.emit)
-
-        nc_lay.addWidget(self.btn_nav_library)
-        nc_lay.addWidget(self.btn_nav_archive)
-        nc_lay.addWidget(self.btn_nav_stats)
-
-        tb.addWidget(nav_cluster)
-        tb.addStretch()
-
+        # Primary navigation
         self.btn_import = QPushButton(f" {t('archive.btn.import')}")
         self.btn_import.setIcon(load_svg_icon("folder-plus", "#60A5FA", 14))
         self.btn_import.setObjectName("GhostBtn")
@@ -577,32 +540,30 @@ class ArchiveView(QWidget):
         self.btn_add_physical.setCursor(QCursor(Qt.PointingHandCursor))
         self.btn_add_physical.clicked.connect(self._on_add_physical_clicked)
 
-        tb.addWidget(self.btn_import)
-        tb.addWidget(self.btn_export)
-        tb.addWidget(self.btn_add_physical)
 
-        # Ana İçerik Alanı
+        # Main content
         body = QWidget()
-        body.setStyleSheet("background: transparent;")
+        set_style(body, "background: transparent;")
         b_layout = QVBoxLayout(body)
         b_layout.setContentsMargins(32, 24, 32, 28)
         b_layout.setSpacing(18)
 
-        # Başlık & Özet Sayaç
+        # Heading and summary count
         hdr_row = QHBoxLayout()
         hdr_col = QVBoxLayout()
         hdr_col.setSpacing(3)
 
         self.lbl_title = QLabel(t("archive.title"))
-        self.lbl_title.setStyleSheet("font-size: 25px; font-weight: 700; color: #F8FAFC; letter-spacing: -0.4px;")
+        self.lbl_title.setObjectName("EditorialTitle")
         self.lbl_subtitle = QLabel(t("archive.subtitle"))
-        self.lbl_subtitle.setStyleSheet("font-size: 13px; color: #64748B;")
+        self.lbl_subtitle.setObjectName("PageDescription")
+        self.lbl_subtitle.setWordWrap(True)
 
         hdr_col.addWidget(self.lbl_title)
         hdr_col.addWidget(self.lbl_subtitle)
 
         self.lbl_summary = QLabel("")
-        self.lbl_summary.setStyleSheet(
+        set_style(self.lbl_summary,
             "background-color: #12141C; color: #94A3B8; "
             "border: 1px solid rgba(255, 255, 255, 0.06); "
             "border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600;"
@@ -610,10 +571,11 @@ class ArchiveView(QWidget):
 
         hdr_row.addLayout(hdr_col)
         hdr_row.addStretch()
-        hdr_row.addWidget(self.lbl_summary, 0, Qt.AlignVCenter)
+        for action in (self.btn_import, self.btn_export, self.btn_add_physical):
+            hdr_row.addWidget(action, 0, Qt.AlignVCenter)
         b_layout.addLayout(hdr_row)
 
-        # Filtre Çubuğu
+        # Filter bar
         filter_row = QHBoxLayout()
         filter_row.setSpacing(10)
 
@@ -621,7 +583,7 @@ class ArchiveView(QWidget):
         self.search_input.setObjectName("SearchInput")
         self.search_input.setPlaceholderText(t("archive.search_placeholder"))
         self.search_input.setClearButtonEnabled(True)
-        self.search_input.setMinimumWidth(260)
+        self.search_input.setMinimumWidth(165)
         search_act = QAction(load_svg_icon("search", "#64748B", 14), "", self.search_input)
         self.search_input.addAction(search_act, QLineEdit.LeadingPosition)
         self.search_input.textChanged.connect(self._apply_filters)
@@ -635,22 +597,35 @@ class ArchiveView(QWidget):
         self.seg_type.changed.connect(lambda _: self._apply_filters())
 
         self.cmb_status = ModernComboBox()
-        self.cmb_status.setMinimumWidth(155)
+        self.cmb_status.setMinimumWidth(124)
         self._populate_status_combo()
         self.cmb_status.currentIndexChanged.connect(self._apply_filters)
 
         self.cmb_list = ModernComboBox()
-        self.cmb_list.setMinimumWidth(195)
+        self.cmb_list.setMinimumWidth(134)
         self._populate_reading_list_combo()
         self.cmb_list.currentIndexChanged.connect(self._apply_filters)
 
         filter_row.addWidget(self.search_input, 1)
-        filter_row.addWidget(self.seg_type)
         filter_row.addWidget(self.cmb_status)
         filter_row.addWidget(self.cmb_list)
+        self.btn_clear_filters = QPushButton(t("archive.clear_filters"))
+        self.btn_clear_filters.clicked.connect(self._clear_filters)
+        filter_row.addWidget(self.btn_clear_filters)
         b_layout.addLayout(filter_row)
+        summary_row = QHBoxLayout()
+        summary_row.addWidget(self.seg_type)
+        summary_row.addStretch()
+        summary_row.addWidget(self.lbl_summary)
+        self.btn_columns = QPushButton(t("archive.columns"))
+        self.btn_columns.setIcon(load_svg_icon("columns"))
+        self.columns_menu = QMenu(self.btn_columns)
+        self.columns_menu.aboutToShow.connect(self._build_columns_menu)
+        self.btn_columns.setMenu(self.columns_menu)
+        summary_row.addWidget(self.btn_columns)
+        b_layout.addLayout(summary_row)
 
-        # Tablo Çerçevesi
+        # Table container
         table_card = QFrame()
         table_card.setObjectName("SettingsCard")
         tc_layout = QVBoxLayout(table_card)
@@ -661,9 +636,9 @@ class ArchiveView(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setFocusPolicy(Qt.NoFocus)
+        self.table.setFocusPolicy(Qt.StrongFocus)
         self.table.setShowGrid(False)
-        self.table.setAlternatingRowColors(False)
+        self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(48)
         self.table.setSortingEnabled(True)
@@ -671,7 +646,7 @@ class ArchiveView(QWidget):
         self.table.customContextMenuRequested.connect(self._on_table_context_menu)
         self.table.cellDoubleClicked.connect(self._on_row_double_clicked)
 
-        self.table.setStyleSheet("""
+        set_style(self.table, """
             QTableWidget {
                 background-color: #0E1017;
                 color: #E4E6EB;
@@ -705,36 +680,38 @@ class ArchiveView(QWidget):
 
         header = self.table.horizontalHeader()
         header.setHighlightSections(False)
-        header.setSectionResizeMode(0, QHeaderView.Stretch)            # Kitap Adı
-        header.setSectionResizeMode(1, QHeaderView.Interactive)        # Yazar
-        header.setSectionResizeMode(2, QHeaderView.Interactive)        # Yayınevi
-        header.setSectionResizeMode(3, QHeaderView.Fixed)              # Durum
-        header.setSectionResizeMode(4, QHeaderView.Fixed)              # İlerleme
-        header.setSectionResizeMode(5, QHeaderView.Fixed)              # Toplam Sayfa
-        header.setSectionResizeMode(6, QHeaderView.Interactive)        # Okuma Listesi
-        header.setSectionResizeMode(7, QHeaderView.Fixed)              # Bitirme Tarihi
+        header.setSectionResizeMode(0, QHeaderView.Stretch)            # Title
+        header.setSectionResizeMode(1, QHeaderView.Interactive)        # Author
+        header.setSectionResizeMode(2, QHeaderView.Interactive)        # Publisher
+        header.setSectionResizeMode(3, QHeaderView.Fixed)              # Status
+        header.setSectionResizeMode(4, QHeaderView.Fixed)              # Progress
+        header.setSectionResizeMode(5, QHeaderView.Fixed)              # Total pages
+        header.setSectionResizeMode(6, QHeaderView.Interactive)        # Reading list
+        header.setSectionResizeMode(7, QHeaderView.Fixed)              # Completion date
 
-        self.table.setColumnWidth(1, 175)
+        self.table.setColumnWidth(1, 150)
         self.table.setColumnWidth(2, 160)
         self.table.setColumnWidth(3, 132)
-        self.table.setColumnWidth(4, 168)
+        self.table.setColumnWidth(4, 130)
         self.table.setColumnWidth(5, 112)
         self.table.setColumnWidth(6, 175)
         self.table.setColumnWidth(7, 122)
+        for column in self.settings.get("archive_hidden_columns", [2, 5, 6]):
+            if isinstance(column, int) and column in (1, 2, 4, 5, 6, 7):
+                self.table.hideColumn(column)
 
         self._update_column_headers()
 
         self.lbl_empty = QLabel(t("archive.empty"))
         self.lbl_empty.setAlignment(Qt.AlignCenter)
         self.lbl_empty.setWordWrap(True)
-        self.lbl_empty.setStyleSheet("color: #64748B; font-size: 13px; padding: 48px 24px;")
+        set_style(self.lbl_empty, "color: #64748B; font-size: 13px; padding: 48px 24px;")
         self.lbl_empty.hide()
 
         tc_layout.addWidget(self.table, 1)
         tc_layout.addWidget(self.lbl_empty)
         b_layout.addWidget(table_card, 1)
 
-        root.addWidget(top_bar)
         root.addWidget(body, 1)
 
     def _populate_status_combo(self):
@@ -771,15 +748,24 @@ class ArchiveView(QWidget):
             t("archive.col.reading_list"),
             t("archive.col.finished_date"),
         ])
+        header = self.table.horizontalHeader()
+        for column in (3, 4, 5, 7):
+            item = self.table.horizontalHeaderItem(column)
+            width = QFontMetrics(header.font()).horizontalAdvance(item.text()) + 42
+            if column == 3:
+                status_width = max(QFontMetrics(self.table.font()).horizontalAdvance(t(f"archive.status.{status}"))
+                                   for status in ("completed", "reading", "unread"))
+                width = max(width, status_width + 35, 130)
+            header.resizeSection(column, max(self.table.columnWidth(column), width))
 
     # =========================================================================
-    # VERİ DERLEME VE TABLO ÇİZİMİ
+    # Collect data and populate the table.
     # =========================================================================
     def refresh_data(self):
         self._populate_reading_list_combo()
         rows = []
 
-        # 1. Tüm Dijital (PDF) Kitaplar
+        # 1. All digital books
         digital_books = self.settings.get_books_for_library("all")
         for meta in digital_books:
             fp = meta.get("file_path", "")
@@ -823,7 +809,7 @@ class ArchiveView(QWidget):
                 "sort_ts": float(st.get("last_opened", 0)),
             })
 
-        # 2. Manuel Fiziksel Kitaplar
+        # 2. Manually added physical books
         for pb in self.settings.get_physical_books():
             bid = pb.get("id", "")
             total = max(1, int(pb.get("total_pages", 1)))
@@ -858,6 +844,29 @@ class ArchiveView(QWidget):
         rows.sort(key=lambda r: (-r["sort_ts"], sort_key(r["title"])))
         self._all_rows = rows
         self._apply_filters()
+
+    def _clear_filters(self):
+        self.search_input.clear()
+        self.seg_type.set_value("all")
+        self.cmb_status.setCurrentIndex(0)
+        self.cmb_list.setCurrentIndex(0)
+        self._apply_filters()
+
+    def _build_columns_menu(self):
+        self.columns_menu.clear()
+        for column in (1, 2, 4, 5, 6, 7):
+            action = self.columns_menu.addAction(self.table.horizontalHeaderItem(column).text())
+            action.setCheckable(True)
+            action.setChecked(not self.table.isColumnHidden(column))
+            action.toggled.connect(lambda visible, index=column: self._set_column_visible(index, visible))
+
+    def _set_column_visible(self, column, visible):
+        self.table.setColumnHidden(column, not visible)
+        if visible:
+            self._update_column_headers()
+        self.settings.set("archive_hidden_columns", [
+            index for index in range(self.table.columnCount()) if self.table.isColumnHidden(index)
+        ])
 
     def _selected_type_filter(self) -> str:
         for k, btn in self.seg_type.buttons.items():
@@ -897,7 +906,7 @@ class ArchiveView(QWidget):
 
     def _make_title_cell_widget(self, row_data: dict) -> QWidget:
         w = QWidget()
-        w.setStyleSheet("background: transparent;")
+        set_style(w, "background: transparent;")
         lay = QHBoxLayout(w)
         lay.setContentsMargins(10, 0, 10, 0)
         lay.setSpacing(9)
@@ -906,20 +915,20 @@ class ArchiveView(QWidget):
         badge = QLabel(t("archive.badge.pdf") if is_pdf else t("archive.badge.physical"))
         badge.setAlignment(Qt.AlignCenter)
         if is_pdf:
-            badge.setStyleSheet(
+            set_style(badge,
                 "background-color: rgba(59, 130, 246, 0.15); color: #60A5FA; "
                 "border: 1px solid rgba(59, 130, 246, 0.30); border-radius: 5px; "
                 "padding: 1px 6px; font-size: 10px; font-weight: 700;"
             )
         else:
-            badge.setStyleSheet(
+            set_style(badge,
                 "background-color: rgba(245, 158, 11, 0.15); color: #FBBF24; "
                 "border: 1px solid rgba(245, 158, 11, 0.32); border-radius: 5px; "
                 "padding: 1px 6px; font-size: 10px; font-weight: 700;"
             )
 
         lbl_t = QLabel(row_data["title"])
-        lbl_t.setStyleSheet("color: #F4F4F5; font-size: 13px; font-weight: 600;")
+        set_style(lbl_t, "color: #F4F4F5; font-size: 13px; font-weight: 600;")
         lbl_t.setToolTip(row_data["title"])
 
         lay.addWidget(badge, 0, Qt.AlignVCenter)
@@ -928,29 +937,28 @@ class ArchiveView(QWidget):
 
     def _make_status_cell_widget(self, status: str) -> QWidget:
         w = QWidget()
-        w.setStyleSheet("background: transparent;")
+        set_style(w, "background: transparent;")
         lay = QHBoxLayout(w)
-        lay.setContentsMargins(8, 0, 8, 0)
+        lay.setContentsMargins(5, 0, 5, 0)
 
         pill = QLabel()
         pill.setAlignment(Qt.AlignCenter)
+        pill.setText(t(f"archive.status.{status}"))
+        pill.setToolTip(pill.text())
         if status == "completed":
-            pill.setText(f"●  {t('archive.status.completed')}")
-            pill.setStyleSheet(
+            set_style(pill,
                 "background-color: rgba(16, 185, 129, 0.14); color: #34D399; "
                 "border: 1px solid rgba(16, 185, 129, 0.28); border-radius: 6px; "
                 "padding: 3px 9px; font-size: 11px; font-weight: 600;"
             )
         elif status == "reading":
-            pill.setText(f"●  {t('archive.status.reading')}")
-            pill.setStyleSheet(
+            set_style(pill,
                 "background-color: rgba(59, 130, 246, 0.15); color: #60A5FA; "
                 "border: 1px solid rgba(59, 130, 246, 0.30); border-radius: 6px; "
                 "padding: 3px 9px; font-size: 11px; font-weight: 600;"
             )
         else:
-            pill.setText(f"●  {t('archive.status.unread')}")
-            pill.setStyleSheet(
+            set_style(pill,
                 "background-color: rgba(255, 255, 255, 0.04); color: #94A3B8; "
                 "border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; "
                 "padding: 3px 9px; font-size: 11px; font-weight: 500;"
@@ -962,13 +970,13 @@ class ArchiveView(QWidget):
 
     def _make_progress_cell_widget(self, cur: int, pct: int) -> QWidget:
         w = QWidget()
-        w.setStyleSheet("background: transparent;")
+        set_style(w, "background: transparent;")
         lay = QVBoxLayout(w)
         lay.setContentsMargins(10, 7, 12, 7)
         lay.setSpacing(4)
 
         lbl = QLabel(t("archive.progress_fmt", current=cur, percent=pct))
-        lbl.setStyleSheet("color: #CBD5E1; font-size: 11.5px; font-weight: 600;")
+        set_style(lbl, "color: #CBD5E1; font-size: 11.5px; font-weight: 600;")
 
         bar = QProgressBar()
         bar.setRange(0, 100)
@@ -976,7 +984,7 @@ class ArchiveView(QWidget):
         bar.setTextVisible(False)
         bar.setFixedHeight(4)
         chunk_col = "#34D399" if pct >= 100 else "#3B82F6"
-        bar.setStyleSheet(f"""
+        set_style(bar, f"""
             QProgressBar {{
                 background-color: rgba(255, 255, 255, 0.07);
                 border: none;
@@ -1015,7 +1023,7 @@ class ArchiveView(QWidget):
         status_order = {"reading": 2, "completed": 3, "unread": 1}
 
         for r_idx, r in enumerate(rows):
-            # 0: Kitap Adı (+ Rozet)
+            # 0: Title and format badge
             it_title = _NumericSortItem("", sort_key(r["title"]))
             it_title.setData(Qt.UserRole, r)
             self.table.setItem(r_idx, 0, it_title)
@@ -1024,48 +1032,48 @@ class ArchiveView(QWidget):
             # 1: Yazar
             author_txt = r["author"] or "—"
             it_author = _NumericSortItem(author_txt, (not r["author"], sort_key(r["author"])))
-            it_author.setForeground(QColor("#CBD5E1" if r["author"] else "#52525B"))
+            it_author.setForeground(ink("#CBD5E1" if r["author"] else "#52525B"))
             self.table.setItem(r_idx, 1, it_author)
 
-            # 2: Yayınevi
+            # 2: Publisher
             pub_txt = r["publisher"] or "—"
             it_pub = _NumericSortItem(pub_txt, (not r["publisher"], sort_key(r["publisher"])))
-            it_pub.setForeground(QColor("#CBD5E1" if r["publisher"] else "#52525B"))
+            it_pub.setForeground(ink("#CBD5E1" if r["publisher"] else "#52525B"))
             self.table.setItem(r_idx, 2, it_pub)
 
-            # 3: Durum
+            # 3: Status
             it_status = _NumericSortItem("", status_order.get(r["status"], 0))
             self.table.setItem(r_idx, 3, it_status)
             self.table.setCellWidget(r_idx, 3, self._make_status_cell_widget(r["status"]))
 
-            # 4: İlerleme
+            # 4: Progress
             it_prog = _NumericSortItem("", (r["percent"], r["current_page"]))
             self.table.setItem(r_idx, 4, it_prog)
             self.table.setCellWidget(r_idx, 4, self._make_progress_cell_widget(r["current_page"], r["percent"]))
 
-            # 5: Toplam Sayfa
+            # 5: Total pages
             it_total = _NumericSortItem(str(r["total_pages"]), r["total_pages"])
             it_total.setTextAlignment(Qt.AlignCenter)
-            it_total.setForeground(QColor("#E2E8F0"))
+            it_total.setForeground(ink("#E2E8F0"))
             self.table.setItem(r_idx, 5, it_total)
 
-            # 6: Okuma Listesi
+            # 6: Reading list
             rl_txt = r["reading_list"] or "—"
             it_rl = _NumericSortItem(rl_txt, (not r["reading_list"], sort_key(r["reading_list"])))
-            it_rl.setForeground(QColor("#93C5FD" if r["reading_list"] else "#52525B"))
+            it_rl.setForeground(ink("#93C5FD" if r["reading_list"] else "#52525B"))
             self.table.setItem(r_idx, 6, it_rl)
 
             # 7: Bitirme Tarihi
             fd_txt = r["finished_date"] or "—"
             it_fd = _NumericSortItem(fd_txt, self._parse_date_sort_key(r["finished_date"]))
             it_fd.setTextAlignment(Qt.AlignCenter)
-            it_fd.setForeground(QColor("#34D399" if r["finished_date"] else "#52525B"))
+            it_fd.setForeground(ink("#34D399" if r["finished_date"] else "#52525B"))
             self.table.setItem(r_idx, 7, it_fd)
 
         self.table.setSortingEnabled(True)
 
     # =========================================================================
-    # KULLANICI ETKİLEŞİMLERİ (EKLE, DÜZENLE, ORTAK SAĞ TIK MENÜSÜ)
+    # Add, edit, and context-menu actions
     # =========================================================================
     def _row_data_at(self, row_idx: int):
         item = self.table.item(row_idx, 0)
@@ -1406,9 +1414,8 @@ class ArchiveView(QWidget):
             self.archive_modified.emit()
 
     def retranslate_ui(self):
-        self.btn_nav_library.setText(f" {t('nav.library')}")
-        self.btn_nav_archive.setText(f" {t('sidebar.book_archive')}")
-        self.btn_nav_stats.setText(f" {t('sidebar.statistics')}")
+        self.btn_clear_filters.setText(t("archive.clear_filters"))
+        self.btn_columns.setText(t("archive.columns"))
         self.btn_import.setText(f" {t('archive.btn.import')}")
         self.btn_export.setText(f" {t('archive.btn.export')}")
         self.btn_add_physical.setText(f" {t('archive.add_physical')}")

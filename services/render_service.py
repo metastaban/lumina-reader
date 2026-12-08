@@ -23,7 +23,7 @@ class RenderService:
 
     @staticmethod
     def _trim_white_borders(qimg: QImage) -> QImage:
-        """PDF kapaklarının etrafındaki gereksiz beyaz sayfa kenar boşluklarını kırpar."""
+        """Trim whitespace around PDF cover images."""
         if qimg.isNull():
             return qimg
 
@@ -88,7 +88,7 @@ class RenderService:
 
     @staticmethod
     def _collect_preservable_image_rects(page, scale: float, page_num: int = 0) -> list[QRectF]:
-        """Sayfadaki gömülü görsellerin piksel koordinatlarını döner; iç sayfalardaki tam sayfa taramaları hariç tutar."""
+        """Return image bounds in pixels, excluding near-full-page scans on interior pages."""
         page_rect = page.rect
         page_area = max(1.0, page_rect.width * page_rect.height)
         max_area_ratio = 1.05 if page_num == 0 else 0.82
@@ -111,7 +111,7 @@ class RenderService:
             if r.is_empty or r.width < 16.0 or r.height < 16.0:
                 continue
 
-            # Kapak sayfası (page_num == 0) tam alanıyla korunur; iç sayfalarda %82 üzeri taramalar hariç tutulur.
+            # Preserve the full cover; ignore near-full-page scans above 82% on later pages.
             if ((r.width * r.height) / page_area) >= max_area_ratio:
                 continue
 
