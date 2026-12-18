@@ -17,6 +17,7 @@ from config.archive_io import (
     commit_import_rows,
 )
 from ui.components import load_svg_icon, ModernComboBox, SegmentedControl, RemoveBookDialog
+from config.formats import book_format
 from ui.book_card import BookCard
 from ui.import_preview_dialog import ImportPreviewDialog
 
@@ -108,7 +109,7 @@ class _DateCalendarPopup(QFrame):
 
 
 class ArchiveBookDialog(QDialog):
-    """Edit a physical book or the archive information of a PDF."""
+    """Edit a physical book or the archive information of a digital book."""
 
     def __init__(self, settings, mode: str = "add_physical", book_data: dict = None, parent=None):
         super().__init__(parent)
@@ -503,7 +504,7 @@ class ArchiveBookDialog(QDialog):
 
 
 class ArchiveView(QWidget):
-    """Unified table for PDF and physical books."""
+    """Unified table for digital and physical books."""
     back_to_library = Signal()
     open_stats_requested = Signal()
     open_book_requested = Signal(str)
@@ -590,7 +591,7 @@ class ArchiveView(QWidget):
 
         self.seg_type = SegmentedControl([
             ("all", t("archive.filter.type_all")),
-            ("digital", t("archive.filter.type_digital")),
+            ("pdf", "PDF"), ("epub", "EPUB"),
             ("physical", t("archive.filter.type_physical")),
         ])
         self.seg_type.set_value("all")
@@ -795,6 +796,7 @@ class ArchiveView(QWidget):
 
             rows.append({
                 "book_type": "digital",
+                "format": book_format(fp),
                 "id": fp,
                 "file_path": fp,
                 "title": title,
@@ -882,7 +884,7 @@ class ArchiveView(QWidget):
 
         filtered = []
         for r in self._all_rows:
-            if t_filter != "all" and r["book_type"] != t_filter:
+            if t_filter != "all" and r.get("format", r["book_type"]) != t_filter:
                 continue
             if s_filter != "all" and r["status"] != s_filter:
                 continue
@@ -911,13 +913,13 @@ class ArchiveView(QWidget):
         lay.setContentsMargins(10, 0, 10, 0)
         lay.setSpacing(9)
 
-        is_pdf = (row_data["book_type"] == "digital")
-        badge = QLabel(t("archive.badge.pdf") if is_pdf else t("archive.badge.physical"))
+        fmt = row_data.get("format", "physical")
+        badge = QLabel(fmt.upper() if fmt != "physical" else t("archive.badge.physical"))
         badge.setAlignment(Qt.AlignCenter)
-        if is_pdf:
+        if fmt != "physical":
+            color = "#047857" if fmt == "epub" else "#B42332"
             set_style(badge,
-                "background-color: rgba(59, 130, 246, 0.15); color: #60A5FA; "
-                "border: 1px solid rgba(59, 130, 246, 0.30); border-radius: 5px; "
+                f"background-color: {color}; color: white; border-radius: 5px; "
                 "padding: 1px 6px; font-size: 10px; font-weight: 700;"
             )
         else:
@@ -1262,9 +1264,6 @@ class ArchiveView(QWidget):
                 t("library.missing.title"),
                 t("library.missing.body", name=os.path.basename(file_path))
             )
-            self.settings.remove_book(file_path)
-            self.refresh_data()
-            self.archive_modified.emit()
             return
 
         if sys.platform == "win32":
@@ -1424,7 +1423,7 @@ class ArchiveView(QWidget):
         self.search_input.setPlaceholderText(t("archive.search_placeholder"))
         self.seg_type.set_labels({
             "all": t("archive.filter.type_all"),
-            "digital": t("archive.filter.type_digital"),
+            "pdf": "PDF", "epub": "EPUB",
             "physical": t("archive.filter.type_physical"),
         })
         self._populate_status_combo()

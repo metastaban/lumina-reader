@@ -7,6 +7,7 @@ import time
 import uuid
 from copy import deepcopy
 from datetime import datetime, date
+from config.formats import book_format
 from config.i18n import detect_system_language, Translator, SUPPORTED_LANGUAGES
 
 if getattr(sys, "frozen", False):
@@ -333,7 +334,9 @@ class SettingsManager:
         return os.path.normcase(os.path.abspath(path))
 
     def relink_book(self, old_path, new_path, total_pages):
-        """Move the PDF reference and all user data as one saved change."""
+        """Move the book reference and all user data as one saved change."""
+        if book_format(old_path) != book_format(new_path):
+            return "format"
         old_key, new_key = self._path_key(old_path), self._path_key(new_path)
         catalogs = [book for lib in self.get_libraries() for book in lib.get("books", [])]
         user_paths = (
@@ -360,7 +363,8 @@ class SettingsManager:
                         if book is source or (book.get("file_path")
                             and self._path_key(book["file_path"]) not in (old_key, new_key))
                     ]
-                    source.update(file_path=new_path, total_pages=total_pages, relinked=True)
+                    source.update(file_path=new_path, file_name=os.path.basename(new_path),
+                                  format=book_format(new_path), total_pages=total_pages, relinked=True)
             for key in ("books", "annotations"):
                 entries = self.data.get(key, {})
                 if old_path in entries:
@@ -420,9 +424,13 @@ class SettingsManager:
         merged.update(saved)
         return merged
 
-    def update_book_progress(self, file_path, page, total_pages, title="", author=""):
+    def update_book_progress(self, file_path, page, total_pages, title="", author="", *, anchor=None):
         state = self.get_book_state(file_path)
         state["page"] = page
+        if anchor is not None:
+            state["epub_anchor"] = anchor
+            if any(anchor) and page == 0 and state["status_override"] != "completed":
+                state["status_override"] = "reading"
         state["total_pages"] = total_pages
         state["last_opened"] = time.time()
         if title:
@@ -448,6 +456,7 @@ class SettingsManager:
         total = max(1, int(total_pages))
         state = self.get_book_state(file_path)
         prev_page = int(state.get("page", 0))
+        state.pop("epub_anchor", None)
         state["page"] = max(0, total - 1)
         state["total_pages"] = total
         state["last_opened"] = time.time()
@@ -464,6 +473,7 @@ class SettingsManager:
     def reset_book_progress(self, file_path: str):
         state = self.get_book_state(file_path)
         state["page"] = 0
+        state.pop("epub_anchor", None)
         state["last_opened"] = 0
         state["finished_date"] = ""
         state["status_override"] = ""
@@ -485,7 +495,7 @@ class SettingsManager:
         *,
         autosave: bool = True,
     ):
-        """Update the archive metadata and reading progress of an existing PDF."""
+        """Update the archive metadata and reading progress of an existing digital book."""
         total = max(1, int(total_pages))
         state = self.get_book_state(file_path)
         old_page = int(state.get("page", 0))
@@ -511,6 +521,8 @@ class SettingsManager:
             state["last_opened"] = time.time()
             new_page_1b = clamped_1b
 
+        if state["page"] != old_page or status == "unread":
+            state.pop("epub_anchor", None)
         state["total_pages"] = total
         state["title"] = title.strip()
         state["author"] = author.strip()
@@ -773,7 +785,7 @@ class SettingsManager:
         self.save()
         return added
 
-    def add_highlight(self, file_path, page: int, rects: list, text: str, color: str, note: str = "") -> dict:
+    def add_highlight(self, file_path, page: int, rects: list, text: str, color: str, note: str = "", *, anchor=None) -> dict:
         item = {
             "id": f"hl_{uuid.uuid4().hex[:10]}",
             "page": page,
@@ -783,6 +795,8 @@ class SettingsManager:
             "note": note.strip(),
             "created_at": time.time()
         }
+        if anchor is not None:
+            item["anchor"] = anchor
         self.get_book_annotations(file_path)["highlights"].append(item)
         self.save()
         return item
@@ -799,14 +813,15 @@ class SettingsManager:
         ann["highlights"] = [h for h in ann["highlights"] if h.get("id") != hl_id]
         self.save()
 
-    def add_page_note(self, file_path, page: int, text: str) -> dict:
+    def add_page_note(self, file_path, page: int, text: str, *, anchor=None) -> dict:
         item = {
             "id": f"note_{uuid.uuid4().hex[:10]}",
             "page": page,
             "text": text.strip(),
             "created_at": time.time()
         }
-        self.get_book_annotations(file_path)["highlights"]
+        if anchor is not None:
+            item["anchor"] = anchor
         self.get_book_annotations(file_path)["page_notes"].append(item)
         self.save()
         return item

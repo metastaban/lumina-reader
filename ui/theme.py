@@ -150,6 +150,60 @@ def _app_qss():
     QFrame#AppNavigation, QFrame#ReaderTopBar, QFrame#ReaderBottomBar {
         background: @surface; border-bottom: 1px solid @border;
     }
+    QPushButton#ReaderPageArrow {
+        background: @surface; border: 1px solid @border; border-radius: 21px; padding: 0;
+    }
+    QPushButton#ReaderPageArrow:hover { border-color: @accent; background: @accent_fill; }
+    QFrame#FullscreenBar {
+        background: @surface; border: 1px solid @border; border-radius: 16px;
+    }
+    QFrame#FullscreenBar QPushButton {
+        background: transparent; color: @text; border: 1px solid transparent;
+        border-radius: 9px; padding: 3px; font-size: 13px;
+    }
+    QFrame#FullscreenBar QPushButton:hover, QFrame#FullscreenBar QPushButton:checked {
+        background: @accent_fill; color: @accent;
+    }
+    QFrame#FullscreenBar QPushButton#FullscreenPage { padding: 3px 7px; background: @recess; }
+    QFrame#FullscreenBar QPushButton#FullscreenPage:hover { border-color: @accent; }
+    QFrame#FullscreenBar QPushButton#FullscreenExit {
+        color: @accent; background: @accent_fill; font-size: 12px;
+    }
+    QFrame#FullscreenBar QPushButton#FullscreenExit:hover { border-color: @accent; }
+    QFrame#FullscreenBar QPushButton:focus { border-color: @accent; }
+    QLabel#FullscreenPercent { color: @secondary; font-size: 12px; font-weight: 600; }
+    QFrame#AppearancePopover { background: @surface; border: 1px solid @border; }
+    QWidget#AppearanceContent { background: @surface; }
+    QLabel#ReaderFormat {
+        color: @accent; background: @accent_fill; border-radius: 5px; padding: 3px 7px;
+        font-size: 10px; font-weight: 700;
+    }
+    QLabel#ScaleValue { color: @accent; font-size: 14px; font-weight: 700; }
+    QFrame#AppearanceTabs { background: @recess; border-radius: 9px; }
+    QFrame#AppearanceTabs QPushButton {
+        background: transparent; color: @secondary; border: none; padding: 6px 8px;
+    }
+    QFrame#AppearanceTabs QPushButton:hover { background: @surface; }
+    QFrame#AppearanceTabs QPushButton:checked {
+        background: @raised; border: 1px solid @border; color: @accent;
+    }
+    QFrame#AppearanceTabs QPushButton:focus { border: 1px solid @accent; }
+    QWidget#AppearanceContent QCheckBox { spacing: 8px; font-size: 12px; }
+    QWidget#AppearanceContent QCheckBox::indicator {
+        width: 32px; height: 20px; border: none; background: transparent;
+    }
+    QWidget#AppearanceContent QFrame#SegmentedControl QPushButton {
+        padding: 5px 7px; font-size: 12px;
+    }
+    QSlider#ReadingScale::groove:horizontal { height: 5px; border-radius: 2px; background: @border; }
+    QSlider#ReadingScale::sub-page:horizontal { background: @accent; border-radius: 2px; }
+    QSlider#ReadingScale::handle:horizontal {
+        width: 14px; margin: -5px 0; border: 1px solid @accent; background: @accent; border-radius: 7px;
+    }
+    QSlider#ReadingScale::handle:horizontal:hover, QSlider#ReadingScale::handle:horizontal:focus {
+        background: @raised; border: 2px solid @accent;
+    }
+    QLabel#PopoverSectionTitle { color: @secondary; font-size: 12px; font-weight: 700; }
     QLabel#AppWordmark, QLabel#EditorialTitle { font-family: "@display"; font-weight: 600; }
     QLabel#AppWordmark { font-size: 19px; }
     QLabel#EditorialTitle { font-size: 32px; color: @text; }

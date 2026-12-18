@@ -11,7 +11,8 @@ from PySide6.QtCore import Qt, QTimer
 from config.i18n import t
 from config.settings import SettingsManager, LOGO_PATH, APP_ICON_PATH
 from services.cache_service import CacheService
-from services.pdf_service import PdfOpenError, PdfService
+from config.formats import book_format
+from services.document_service import DocumentOpenError, DocumentService
 from services.render_service import RenderService
 from ui.library import LibraryView
 from ui.reader import ReaderView
@@ -43,13 +44,14 @@ class LuminaApp(QMainWindow):
         super().__init__()
         self.setWindowTitle("Lumina Reader")
         self.resize(1380, 900)
+        self._maximized_before_fullscreen = False
         self.tts_service = TtsService()
 
         self.settings = SettingsManager(report_error=self._report_settings_error)
         load_fonts()
         self._refresh_theme()
         self.cache_service = CacheService()
-        self.pdf_service = PdfService()
+        self.pdf_service = DocumentService()
         self.render_service = RenderService()
 
         self.stack = QStackedWidget()
@@ -181,6 +183,8 @@ class LuminaApp(QMainWindow):
         self._register_shortcut("Ctrl+C", canvas, self.reader_view.copy_selected_text, Qt.WidgetWithChildrenShortcut)
 
         # Reader-wide shortcuts
+        self._register_shortcut(Qt.Key_F10, self.reader_view, self.reader_view.toggle_fullscreen_controls,
+                                Qt.WidgetWithChildrenShortcut)
         self._register_shortcut("Ctrl+D", self.reader_view, self.reader_view.toggle_current_bookmark, Qt.WidgetWithChildrenShortcut)
         self._register_shortcut("Ctrl+=", self.reader_view, lambda: self.reader_view.step_zoom(0.05), Qt.WidgetWithChildrenShortcut)
         self._register_shortcut("Ctrl++", self.reader_view, lambda: self.reader_view.step_zoom(0.05), Qt.WidgetWithChildrenShortcut)
@@ -198,6 +202,8 @@ class LuminaApp(QMainWindow):
         self.help_view.retranslate_ui()
 
     def _open_help(self):
+        if self.stack.currentWidget() is self.reader_view:
+            self.reader_view.release_book()
         self._exit_fullscreen()
         self.help_view.retranslate_ui()
         self.stack.setCurrentWidget(self.help_view)
@@ -235,24 +241,24 @@ class LuminaApp(QMainWindow):
         if not os.path.isfile(file_path) and any(
             book.get("file_path") == file_path for book in self.settings.get_books_for_library("all")
         ):
-            file_path = self._locate_missing_pdf(file_path)
+            file_path = self._locate_missing_book(file_path)
             if not file_path:
                 return
         if self.reader_view.open_book(file_path):
             self.stack.setCurrentWidget(self.reader_view)
             self.reader_view.canvas.setFocus()
 
-    def _locate_missing_pdf(self, old_path):
+    def _locate_missing_book(self, old_path):
         new_path, _ = QFileDialog.getOpenFileName(
             self, t("library.relink.title", name=os.path.basename(old_path)),
-            os.path.dirname(old_path), t("library.relink.filter"),
+            os.path.dirname(old_path), t("library.relink.epub_filter" if book_format(old_path) == "epub" else "library.relink.filter"),
         )
         if not new_path:
             return ""
-        probe = PdfService()
+        probe = DocumentService()
         try:
             total = probe.open_document(new_path)
-        except PdfOpenError as exc:
+        except DocumentOpenError as exc:
             QMessageBox.warning(
                 self, t("reader.open_error.title"),
                 t(f"reader.open_error.{exc}", filename=os.path.basename(new_path)),
@@ -287,12 +293,18 @@ class LuminaApp(QMainWindow):
         if self.isFullScreen():
             self._exit_fullscreen()
         else:
+            self.reader_view.remember_fullscreen_scroll()
+            self._maximized_before_fullscreen = self.isMaximized()
             self.showFullScreen()
             self.reader_view.set_fullscreen_mode(True)
 
     def _exit_fullscreen(self):
         if self.isFullScreen():
-            self.showNormal()
+            self.reader_view.remember_fullscreen_scroll()
+            if self._maximized_before_fullscreen:
+                self.showMaximized()
+            else:
+                self.showNormal()
             self.reader_view.set_fullscreen_mode(False)
 
 

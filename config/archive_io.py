@@ -7,6 +7,7 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 from config.i18n import t
+from config.formats import book_format
 from config.text_search import search_key
 
 
@@ -21,7 +22,10 @@ IMPORT_FIELDS = [
     "finished_date",
 ]
 
+MAPPING_FIELDS = [*IMPORT_FIELDS, "format"]
+
 HEADER_SYNONYMS = {
+    "format": {"format", "book format", "kitap formatı", "biçim"},
     "title": {
         "title", "book title", "book", "name", "book name",
         "kitap", "kitap adı", "kitap adi", "kitap ismi", "eser", "eser adı", "başlık", "baslik",
@@ -166,7 +170,8 @@ def _build_export_headers_and_records(rows: list[dict]) -> tuple[list[str], list
     ]
     records = []
     for r in rows:
-        fmt_label = t("archive.badge.pdf") if r.get("book_type") == "digital" else t("archive.badge.physical")
+        fmt_label = (book_format(r.get("file_path", "")).upper() if r.get("book_type") == "digital"
+                     else t("archive.badge.physical"))
         st_key = r.get("status", "unread")
         st_label = t(f"archive.status.{st_key}")
         records.append([
@@ -320,13 +325,13 @@ def read_raw_spreadsheet(file_path: str) -> tuple[list[str], list[list[str]]]:
 
 def guess_column_mapping(headers: list[str]) -> dict[str, int]:
     """Match spreadsheet headers to Lumina fields; use -1 for an unmatched field."""
-    mapping = {field: -1 for field in IMPORT_FIELDS}
+    mapping = {field: -1 for field in MAPPING_FIELDS}
     used_indices = set()
 
     norm_headers = [re.sub(r"[\s_\-]+", " ", h.strip().lower()).strip(" *:") for h in headers]
 
     # 1. Match exact words first.
-    for field in IMPORT_FIELDS:
+    for field in MAPPING_FIELDS:
         synonyms = HEADER_SYNONYMS[field]
         for idx, nh in enumerate(norm_headers):
             if idx in used_indices:
@@ -337,7 +342,7 @@ def guess_column_mapping(headers: list[str]) -> dict[str, int]:
                 break
 
     # 2. Try partial word matches.
-    for field in IMPORT_FIELDS:
+    for field in MAPPING_FIELDS:
         if mapping[field] >= 0:
             continue
         synonyms = HEADER_SYNONYMS[field]
@@ -370,7 +375,7 @@ def build_existing_book_index(settings) -> dict:
             reading = override == "reading" or (page > 0 and override != "unread")
             status = "completed" if complete else "reading" if reading else "unread"
             by_title.setdefault(search_key(title), []).append({
-                **st, "ref": fp, "kind": "digital", "title": title, "author": author,
+                **st, "ref": fp, "kind": "digital", "format": book_format(fp), "title": title, "author": author,
                 "total_pages": total, "status": status,
                 "current_page": total if complete else min(total, page + 1) if reading else 0,
             })
@@ -380,7 +385,7 @@ def build_existing_book_index(settings) -> dict:
         author = clean_cell_text(pb.get("author", ""))
         if bid and title:
             by_title.setdefault(search_key(title), []).append({
-                **pb, "ref": bid, "kind": "physical", "title": title, "author": author,
+                **pb, "ref": bid, "kind": "physical", "format": "physical", "title": title, "author": author,
             })
     return by_title
 
@@ -389,9 +394,11 @@ def validate_preview_row(row_dict: dict, existing_index: dict, settings) -> dict
     """Resolve the target record, normalize the values, and report validation errors."""
     title = clean_cell_text(row_dict.get("title", ""))
     author = clean_cell_text(row_dict.get("author", ""))
+    fmt = row_dict.get("format", "")
     candidates = [
         entry for entry in existing_index.get(search_key(title), [])
-        if not author or search_key(entry["author"]) == search_key(author)
+        if (not author or search_key(entry["author"]) == search_key(author))
+        and (not fmt or entry["format"] == fmt)
     ]
     choice = row_dict.get("target_choice")
     target = next((entry for entry in candidates if (entry["kind"], entry["ref"]) == choice), None)
@@ -434,6 +441,9 @@ def validate_preview_row(row_dict: dict, existing_index: dict, settings) -> dict
     if not title:
         row_dict["action_state"] = "error"
         row_dict["error_msg"] = t("import.preview.err.no_title")
+    elif fmt in ("epub", "pdf") and not candidates:
+        row_dict["action_state"] = "error"
+        row_dict["error_msg"] = t("import.preview.err.missing_book", fmt=fmt.upper())
     elif unresolved:
         row_dict["action_state"] = "error"
         row_dict["error_msg"] = t("import.preview.err.choose_target")
@@ -501,7 +511,13 @@ def transform_raw_rows(
 
         fdate = normalize_imported_date_str(_pick(raw_r, "finished_date"))
 
+        fmt = clean_cell_text(_pick(raw_r, "format")).lower()
+        if fmt in ("physical", "fiziksel"):
+            fmt = "physical"
+        elif fmt not in ("epub", "pdf"):
+            fmt = ""
         item = {
+            "format": fmt,
             "include": True,
             "title": title,
             "author": author,
@@ -604,7 +620,7 @@ def _apply_import_rows(settings, preview_rows: list[dict]) -> dict[str, int]:
             )
             # Index inserts to prevent duplicate rows from accidentally overwriting an existing entry.
             existing_index.setdefault(search_key(row["title"]), []).append({
-                **new_item, "kind": "physical", "ref": new_item["id"],
+                **new_item, "kind": "physical", "format": "physical", "ref": new_item["id"],
             })
             added += 1
 

@@ -9,6 +9,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtCore import Qt, Signal, QRectF
 from ui.theme import font_family, ink, set_style, set_icon_label
+from config.formats import book_format
 from config.i18n import t
 from ui.components import load_svg_icon, ModernComboBox, SegmentedControl
 from ui.book_card import BookCard
@@ -610,6 +611,10 @@ class StatsView(QWidget):
         self.donut_format = DonutChartWidget()
         fc_lay.addWidget(self.lbl_fmt_sec)
         fc_lay.addWidget(self.donut_format, 1)
+        self.format_details = QLabel()
+        self.format_details.setObjectName("PageDescription")
+        self.format_details.setWordWrap(True)
+        fc_lay.addWidget(self.format_details)
 
         st_card = QFrame()
         st_card.setObjectName("SettingsCard")
@@ -703,7 +708,7 @@ class StatsView(QWidget):
             if override == "completed" or (page_0b >= total - 1 and total > 1):
                 status = "completed"
                 cur = total
-            elif override == "unread" or page_0b <= 0:
+            elif override == "unread" or (page_0b <= 0 and override != "reading"):
                 status = "unread"
                 cur = 0
             else:
@@ -712,6 +717,7 @@ class StatsView(QWidget):
 
             unified.append({
                 "book_type": "digital",
+                "format": book_format(fp),
                 "title": title,
                 "status": status,
                 "current_page": cur,
@@ -732,6 +738,7 @@ class StatsView(QWidget):
 
             unified.append({
                 "book_type": "physical",
+                "format": "physical",
                 "title": (pb.get("title") or "").strip(),
                 "status": status,
                 "current_page": cur,
@@ -807,8 +814,7 @@ class StatsView(QWidget):
 
         # Lifetime archive metrics
         total_books = len(books)
-        digital_cnt = sum(1 for b in books if b["book_type"] == "digital")
-        physical_cnt = sum(1 for b in books if b["book_type"] == "physical")
+        format_seconds = {"pdf": 0, "epub": 0, "physical": 0}
 
         completed_cnt = sum(1 for b in books if b["status"] == "completed")
         reading_cnt = sum(1 for b in books if b["status"] == "reading")
@@ -830,6 +836,8 @@ class StatsView(QWidget):
             pg = max(0, int(lg.get("pages", 0)))
             sc = max(0, int(lg.get("seconds", 0)))
             total_seconds += sc
+            fmt = "physical" if lg.get("book_type") == "physical" else book_format(lg.get("book_ref", ""))
+            format_seconds[fmt] += sc
             total_logged_pages += pg
             if pg > 0 or sc >= 30:
                 all_active_days.add(d_str)
@@ -901,13 +909,17 @@ class StatsView(QWidget):
         self._refresh_monthly_chart_only()
 
         # 4. Donut charts
-        self.donut_format.set_slices(
-            [
-                (t("stats.format.digital"), digital_cnt, "#3B82F6"),
-                (t("stats.format.physical"), physical_cnt, "#F59E0B"),
-            ],
-            t("stats.format.center"),
-        )
+        slices, details = [], []
+        for fmt, label, color in (("pdf", "PDF", "#E05260"), ("epub", "EPUB", "#10B981"),
+                                  ("physical", t("stats.format.physical"), "#F59E0B")):
+            group = [b for b in books if b["format"] == fmt]
+            slices.append((label, len(group), color))
+            done = sum(b["status"] == "completed" for b in group)
+            hours, minutes = divmod(format_seconds[fmt] // 60, 60)
+            duration = t("stats.kpi.time_hm", hours=hours, mins=minutes)
+            details.append(t("stats.format.detail", label=label, done=done, duration=duration))
+        self.format_details.setText("\n".join(details))
+        self.donut_format.set_slices(slices, t("stats.format.center"))
         self.donut_status.set_slices(
             [
                 (t("archive.status.completed"), completed_cnt, "#10B981"),

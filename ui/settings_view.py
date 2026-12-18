@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt, Signal
 from config.settings import READING_PRESETS, CACHE_DIR
 from ui.theme import COLORS, set_style, set_icon_label
 from config.i18n import SUPPORTED_LANGUAGES, detect_system_language, t
-from ui.components import load_svg_icon, SegmentedControl, ModernComboBox
+from ui.components import ColorButton, load_svg_icon, SegmentedControl, ModernComboBox
 
 
 class SettingsView(QWidget):
@@ -190,12 +190,10 @@ class SettingsView(QWidget):
 
         custom_row = QHBoxLayout()
         custom_row.setSpacing(10)
-        self.btn_bg_color = QPushButton(t("popover.bg_color"))
-        self.btn_bg_color.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_bg_color = ColorButton(t("popover.bg_color"))
         self.btn_bg_color.clicked.connect(self._pick_bg)
 
-        self.btn_fg_color = QPushButton(t("popover.fg_color"))
-        self.btn_fg_color.setCursor(QCursor(Qt.PointingHandCursor))
+        self.btn_fg_color = ColorButton(t("popover.fg_color"))
         self.btn_fg_color.clicked.connect(self._pick_fg)
 
         custom_row.addWidget(self.btn_bg_color)
@@ -417,26 +415,8 @@ class SettingsView(QWidget):
 
     def _sync_color_buttons(self):
         self._sync_preset_styles()
-        bg_hex = f"#{self.settings.get('bg_color'):06x}"
-        fg_hex = f"#{self.settings.get('text_color'):06x}"
-        swatch_qss = """
-            QPushButton {{
-                background-color: #090A0F;
-                color: #E4E6EB;
-                border: 1px solid rgba(255, 255, 255, 0.08);
-                border-left: 16px solid {swatch};
-                border-radius: 8px;
-                padding: 7px 14px;
-                font-size: 12.5px;
-                font-weight: 500;
-            }}
-            QPushButton:hover {{
-                background-color: rgba(255, 255, 255, 0.05);
-                border-color: rgba(59, 130, 246, 0.45);
-            }}
-        """
-        set_style(self.btn_bg_color, swatch_qss.format(swatch=bg_hex), literal_colors=(bg_hex,))
-        set_style(self.btn_fg_color, swatch_qss.format(swatch=fg_hex), literal_colors=(fg_hex,))
+        self.btn_bg_color.set_color(self.settings.get("bg_color"))
+        self.btn_fg_color.set_color(self.settings.get("text_color"))
 
     def _get_cache_size_str(self) -> str:
         from services.tts_service import TTS_CACHE_DIR
@@ -501,7 +481,7 @@ class SettingsView(QWidget):
             info_col = QVBoxLayout()
             info_col.setSpacing(2)
             sub_txt = t("settings.libs.sub_yes") if lib.get("include_subfolders") else t("settings.libs.sub_no")
-            lbl_name = QLabel(f"{lib['name']}  •  {len(lib.get('books', []))} PDF  ({sub_txt})")
+            lbl_name = QLabel(f"{lib['name']}  •  {t('sidebar.books_indexed', count=len(lib.get('books', [])))}  ({sub_txt})")
             set_style(lbl_name, "font-size: 13px; font-weight: 600; color: #F1F5F9;")
             lbl_path = QLabel(lib["folder_path"])
             set_style(lbl_path, "font-size: 11.5px; color: #64748B;")

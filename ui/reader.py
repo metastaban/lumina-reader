@@ -16,13 +16,16 @@ from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 from config.settings import READING_PRESETS, HIGHLIGHT_COLORS
 from ui.theme import palette_color, set_style
 from config.i18n import t
-from services.pdf_service import PdfOpenError
+from config.reading_appearance import ReadingAppearance
+from services.document_service import DocumentOpenError
 from services.reading_session import ReadingSession
+from ui.appearance import AppearancePopover
+from ui.fullscreen import FullscreenBar
 from ui.components import (
-    load_svg_icon, AppearancePopover, SelectionToolbar, NoteDialog,
+    load_svg_icon, SelectionToolbar, NoteDialog,
     TtsPlayerBar, SearchOverlayBar, AnnotationCard
 )
-from workers.pdf_worker import PageRenderWorker, BookSearchWorker, PagePrefetchWorker
+from workers.document_worker import PageRenderWorker, BookSearchWorker, PagePrefetchWorker
 from workers.tts_worker import TtsSynthesizeWorker
 
 
@@ -600,6 +603,7 @@ class ReaderView(QWidget):
     def __init__(self, settings, pdf_service, render_service, cache_service, tts_service):
         super().__init__()
         self.settings = settings
+        self.appearance = ReadingAppearance(settings)
         self.pdf_service = pdf_service
         self.render_service = render_service
         self.cache_service = cache_service
@@ -607,6 +611,11 @@ class ReaderView(QWidget):
 
         self.thread_pool = QThreadPool.globalInstance()
         self.current_path = ""
+        self._epub_anchor = None
+        self._anchor_page = None
+        self._reflow_timer = QTimer(self)
+        self._reflow_timer.setSingleShot(True)
+        self._reflow_timer.timeout.connect(self._reflow_epub)
         self.full_book_title = ""
         self.current_page = 0
         self._last_saved_position = None
@@ -614,6 +623,7 @@ class ReaderView(QWidget):
         self._restore_scroll = None
         self.render_request_id = 0
         self.is_fullscreen = False
+        self._fullscreen_scroll = None
         self._active_selection = None
 
         self._reading_session = None
@@ -769,7 +779,7 @@ class ReaderView(QWidget):
         self.btn_dual.setFixedSize(36, 36)
         self.btn_dual.setToolTip(t("reader.dual_tooltip"))
         self.btn_dual.setCheckable(True)
-        self.btn_dual.setChecked(self.settings.get("dual_page", False))
+        self.btn_dual.setChecked(self.appearance.get("dual_page", False))
         self.btn_dual.setCursor(QCursor(Qt.PointingHandCursor))
         set_style(self.btn_dual, btn_qss)
         self.btn_dual.clicked.connect(self._toggle_dual_page)
@@ -904,21 +914,11 @@ class ReaderView(QWidget):
         self.selection_toolbar.highlight_clicked.connect(self._highlight_active_selection)
         self.selection_toolbar.note_clicked.connect(self._add_note_to_active_selection)
 
-        float_arrow_qss = """
-            QPushButton {
-                background-color: rgba(14, 16, 23, 0.78);
-                border: 1px solid rgba(255, 255, 255, 0.12);
-                border-radius: 21px;
-            }
-            QPushButton:hover {
-                background-color: rgba(37, 99, 235, 0.88);
-                border: 1px solid rgba(96, 165, 250, 0.65);
-            }
-        """
         self.btn_float_prev = QPushButton(self.canvas_wrapper)
         self.btn_float_prev.setIcon(load_svg_icon("chevron-left", "#F8FAFC", 18))
         self.btn_float_prev.setFixedSize(42, 42)
-        set_style(self.btn_float_prev, float_arrow_qss)
+        self.btn_float_prev.setFocusPolicy(Qt.NoFocus)
+        self.btn_float_prev.setObjectName("ReaderPageArrow")
         self.btn_float_prev.setToolTip(t("reader.nav_prev"))
         self.btn_float_prev.setCursor(QCursor(Qt.PointingHandCursor))
         self.btn_float_prev.clicked.connect(self.prev_page)
@@ -927,44 +927,28 @@ class ReaderView(QWidget):
         self.btn_float_next = QPushButton(self.canvas_wrapper)
         self.btn_float_next.setIcon(load_svg_icon("chevron-right", "#F8FAFC", 18))
         self.btn_float_next.setFixedSize(42, 42)
-        set_style(self.btn_float_next, float_arrow_qss)
+        self.btn_float_next.setFocusPolicy(Qt.NoFocus)
+        self.btn_float_next.setObjectName("ReaderPageArrow")
         self.btn_float_next.setToolTip(t("reader.nav_next"))
         self.btn_float_next.setCursor(QCursor(Qt.PointingHandCursor))
         self.btn_float_next.clicked.connect(self.next_page)
         self.btn_float_next.hide()
 
-        btn_fs_qss = """
-            QPushButton {
-                background-color: rgba(14, 16, 23, 0.85);
-                border: 1px solid rgba(255, 255, 255, 0.12);
-                border-radius: 12px;
-            }
-            QPushButton:hover {
-                background-color: rgba(37, 99, 235, 0.90);
-                border: 1px solid rgba(96, 165, 250, 0.60);
-            }
-        """
-        self.btn_exit_fs = QPushButton(self.canvas_wrapper)
-        self.btn_exit_fs.setIcon(load_svg_icon("minimize", "#F4F4F5", 17))
-        self.btn_exit_fs.setFixedSize(40, 40)
-        set_style(self.btn_exit_fs, btn_fs_qss)
-        self.btn_exit_fs.setToolTip(t("reader.exit_fullscreen_tooltip"))
-        self.btn_exit_fs.setCursor(QCursor(Qt.PointingHandCursor))
+        self.fs_bar = FullscreenBar(self.canvas_wrapper)
+        self.fs_bar.contents.clicked.connect(self.btn_toc.click)
+        self.fs_bar.search.clicked.connect(self.open_book_search)
+        self.fs_bar.bookmark.clicked.connect(self.toggle_current_bookmark)
+        self.fs_bar.listen.clicked.connect(self.toggle_tts)
+        self.fs_bar.appearance.clicked.connect(self._open_appearance_popover)
+        self.fs_bar.previous.clicked.connect(self.prev_page)
+        self.fs_bar.next.clicked.connect(self.next_page)
+        self.fs_bar.page.clicked.connect(self._open_jump_dialog)
+        self.fs_bar.seek.connect(self._seek_fullscreen)
+        self.btn_exit_fs = self.fs_bar.exit
         self.btn_exit_fs.clicked.connect(self.toggle_fullscreen.emit)
-        self.btn_exit_fs.hide()
-
-        self.lbl_fs_status = QLabel("%0  •  1 / 1", self.canvas_wrapper)
-        self.lbl_fs_status.setAlignment(Qt.AlignCenter)
-        set_style(self.lbl_fs_status, """
-            background-color: rgba(14, 16, 23, 0.85);
-            color: #F8FAFC;
-            border: 1px solid rgba(255, 255, 255, 0.12);
-            border-radius: 14px;
-            padding: 7px 14px;
-            font-size: 12.5px;
-            font-weight: 600;
-        """)
-        self.lbl_fs_status.hide()
+        for source, target in ((self.btn_toc, self.fs_bar.contents), (self.btn_tts, self.fs_bar.listen)):
+            target.setCheckable(True)
+            source.toggled.connect(target.setChecked)
 
         body.addWidget(self.toc_drawer)
         body.addWidget(self.canvas_wrapper, 1)
@@ -1030,13 +1014,18 @@ class ReaderView(QWidget):
         root.addWidget(self.tts_bar)
         root.addWidget(self.bottom_bar_wrap)
 
-        self.popover = AppearancePopover(self.settings, self)
+        self.popover = AppearancePopover(self.appearance, self)
         self.popover.theme_changed.connect(self._on_theme_changed)
         self.popover.layout_changed.connect(self._on_layout_changed)
         self.popover.cover_page_changed.connect(self._on_cover_page_changed)
         self.popover.preserve_images_changed.connect(self._on_preserve_images_changed)
         self.popover.fit_mode_changed.connect(self._on_fit_mode_changed)
         self.popover.zoom_step.connect(self.step_zoom)
+        self.popover.margins_changed.connect(self._on_epub_margins_changed)
+        self.popover.typography_changed.connect(self._on_typography_changed)
+        self.popover.width_changed.connect(self._on_width_changed)
+        self.popover.scale_changed.connect(self._set_scale)
+        self.popover.scope_changed.connect(self._change_appearance_scope)
         self._name_reader_tools()
 
     def _name_reader_tools(self):
@@ -1058,7 +1047,7 @@ class ReaderView(QWidget):
         self.btn_dual.setToolTip(t("reader.dual_tooltip"))
         self.btn_appearance.setToolTip(t("reader.appearance_tooltip"))
         self.btn_fs.setToolTip(t("reader.fullscreen_tooltip"))
-        self.btn_exit_fs.setToolTip(t("reader.exit_fullscreen_tooltip"))
+        self.fs_bar.retranslate_ui()
         self.btn_float_prev.setToolTip(t("reader.nav_prev"))
         self.btn_float_next.setToolTip(t("reader.nav_next"))
         self._name_reader_tools()
@@ -1095,9 +1084,13 @@ class ReaderView(QWidget):
                 and (watched is self or self.isAncestorOf(watched)))
         ):
             self._reading_session.record_input(time.monotonic())
-        if tracks_mouse and etype == QEvent.MouseMove:
+        if tracks_mouse and etype == QEvent.MouseMove and not event.buttons():
             local_pos = self.canvas_wrapper.mapFromGlobal(event.globalPosition().toPoint())
             self._handle_canvas_mouse_move(local_pos)
+        elif self.is_fullscreen and tracks_mouse and etype == QEvent.MouseButtonPress:
+            self.fs_bar.hide()
+        elif etype == QEvent.Resize and watched == self.canvas_wrapper:
+            self._position_floating_overlays()
         elif etype == QEvent.Leave and watched == self.canvas_wrapper:
             self.btn_float_prev.hide()
             self.btn_float_next.hide()
@@ -1105,7 +1098,12 @@ class ReaderView(QWidget):
 
     def _handle_canvas_mouse_move(self, local_pos: QPoint):
         if self.is_fullscreen:
-            self._reveal_fullscreen_hud()
+            if local_pos.y() >= self.canvas_wrapper.height() - self.fs_bar.height() - 36:
+                self._reveal_fullscreen_hud()
+            if abs(local_pos.y() - self.canvas_wrapper.height() // 2) > 88:
+                self.btn_float_prev.hide()
+                self.btn_float_next.hide()
+                return
 
         total = self.pdf_service.page_count
         if total <= 1:
@@ -1117,8 +1115,8 @@ class ReaderView(QWidget):
         sb_w = self.canvas.verticalScrollBar().width() if self.canvas.verticalScrollBar().isVisible() else 0
         edge_zone = 96
 
-        is_dual = self.settings.get("dual_page", False)
-        is_cover_single = self.settings.get("dual_cover_page", True)
+        is_dual = self.appearance.get("dual_page", False)
+        is_cover_single = self.appearance.get("dual_cover_page", True)
         step = 2 if (is_dual and not (is_cover_single and self.current_page == 0)) else 1
 
         can_prev = self.current_page > 0
@@ -1134,6 +1132,8 @@ class ReaderView(QWidget):
         self.btn_float_next.setVisible(show_next)
         if show_next:
             self.btn_float_next.raise_()
+        if self.is_fullscreen and (show_next or show_prev):
+            self._fs_hud_timer.start()
 
     def _position_floating_overlays(self):
         w = self.canvas_wrapper.width()
@@ -1146,34 +1146,68 @@ class ReaderView(QWidget):
         self.btn_float_next.move(max(16, w - right_margin - self.btn_float_next.width()), mid_y)
 
         if self.is_fullscreen:
-            self.btn_exit_fs.move(max(12, w - right_margin - self.btn_exit_fs.width()), 16)
-            self.btn_exit_fs.raise_()
-            self.lbl_fs_status.adjustSize()
-            self.lbl_fs_status.move(
-                max(12, w - right_margin - self.lbl_fs_status.width()),
-                max(12, h - 20 - self.lbl_fs_status.height())
-            )
-            self.lbl_fs_status.raise_()
+            sb_h = self.canvas.horizontalScrollBar().height() if self.canvas.horizontalScrollBar().isVisible() else 0
+            self.fs_bar.place(w - sb_w, h - sb_h)
+            self.fs_bar.raise_()
 
         if self.search_overlay.isVisible():
             self.search_overlay.adjustSize()
-            offset_r = (self.btn_exit_fs.width() + 10) if self.is_fullscreen else 0
-            sx = max(12, w - right_margin - offset_r - self.search_overlay.width())
+            sx = max(12, w - right_margin - self.search_overlay.width())
             self.search_overlay.move(sx, 16)
             self.search_overlay.raise_()
 
     def _reveal_fullscreen_hud(self):
         if not self.is_fullscreen:
             return
-        self.btn_exit_fs.show()
-        self.lbl_fs_status.show()
-        self._position_floating_overlays()
+        if self.fs_bar.isHidden():
+            self._position_floating_overlays()
+            self.fs_bar.show()
         self._fs_hud_timer.start()
 
+    def toggle_fullscreen_controls(self):
+        if not self.is_fullscreen:
+            return
+        if self.fs_bar.isVisible() and self.fs_bar.isAncestorOf(QApplication.focusWidget()):
+            self.fs_bar.hide()
+            self.canvas.setFocus()
+        else:
+            self._reveal_fullscreen_hud()
+            target = self.fs_bar.page if self.fs_bar.page.isEnabled() else self.fs_bar.contents
+            target.setFocus(Qt.ShortcutFocusReason)
+
     def _hide_fullscreen_hud(self):
-        if self.is_fullscreen and not self.search_overlay.isVisible():
-            self.btn_exit_fs.hide()
-            self.lbl_fs_status.hide()
+        if not self.is_fullscreen:
+            return
+        for arrow in (self.btn_float_prev, self.btn_float_next):
+            if not arrow.underMouse():
+                arrow.hide()
+        if (self.fs_bar.underMouse() or self.fs_bar.slider.isSliderDown()
+                or self.fs_bar.isAncestorOf(QApplication.focusWidget())
+                or self.popover.isVisible() or self.btn_float_prev.underMouse()
+                or self.btn_float_next.underMouse()):
+            self._fs_hud_timer.start()
+            return
+        self.fs_bar.hide()
+
+    def _seek_fullscreen(self, page):
+        if self._spread_start(page) == self.current_page:
+            # Keep the slider aligned with the left page of a spread.
+            self._sync_fullscreen_position()
+        else:
+            self.jump_to_page(page)
+
+    def _sync_fullscreen_position(self):
+        total = self.pdf_service.page_count
+        if not total:
+            return
+        dual = self.appearance.get("dual_page")
+        cover = self.appearance.get("dual_cover_page") and self.current_page == 0
+        step = 2 if dual and not cover else 1
+        epub = self.pdf_service.epub
+        progress = ((self._reference_page + 1) / epub.total if epub
+                    else min(self.current_page + step, total) / total)
+        percent = int(progress * 100)
+        self.fs_bar.set_position(self.current_page, total, percent, step)
 
     def _on_canvas_edge_wheel(self, direction: int):
         if self._active_selection is not None:
@@ -1200,7 +1234,7 @@ class ReaderView(QWidget):
         if self.pdf_service.page_count == 0:
             return
         if self.is_fullscreen:
-            self._reveal_fullscreen_hud()
+            self.fs_bar.hide()
         self.search_overlay.open_and_focus()
         self._position_floating_overlays()
 
@@ -1358,7 +1392,7 @@ class ReaderView(QWidget):
         voice = self.settings.get("tts_voice", "tr-TR-EmelNeural")
         speed = float(self.settings.get("tts_speed", 1.0))
 
-        cache_key = (self.current_path, page_num, voice, speed)
+        cache_key = (self.current_path, page_num, voice, speed, self._tts_layout())
         if not filter_rects and cache_key in self.tts_prefetch_cache:
             mp3_path, timings, word_entries = self.tts_prefetch_cache.pop(cache_key)
             self._begin_tts_playback(page_num, False, mp3_path, timings, word_entries)
@@ -1400,12 +1434,17 @@ class ReaderView(QWidget):
         if not is_sel and self.settings.get("tts_auto_next", True):
             self._prefetch_next_page(page_num + 1)
 
+    def _tts_layout(self):
+        epub = self.pdf_service.epub
+        return (epub.size, tuple(sorted(epub.margins.items())),
+                tuple(sorted(epub.typography.items()))) if epub else None
+
     def _prefetch_next_page(self, next_page_num: int):
         if not (0 <= next_page_num < self.pdf_service.page_count):
             return
         voice = self.settings.get("tts_voice", "tr-TR-EmelNeural")
         speed = float(self.settings.get("tts_speed", 1.0))
-        cache_key = (self.current_path, next_page_num, voice, speed)
+        cache_key = (self.current_path, next_page_num, voice, speed, self._tts_layout())
         if cache_key in self.tts_prefetch_cache:
             return
 
@@ -1555,7 +1594,7 @@ class ReaderView(QWidget):
         return sheet
 
     def _apply_reading_surface(self):
-        bg_hex = f"#{self.settings.get('bg_color'):06x}"
+        bg_hex = f"#{self.appearance.get('bg_color'):06x}"
         self.canvas.setStyleSheet(f"QScrollArea {{ background-color: {bg_hex}; border: none; }}")
         self.page_stage.setStyleSheet(f"background-color: {bg_hex};")
 
@@ -1601,11 +1640,31 @@ class ReaderView(QWidget):
                 QApplication.clipboard().setText(text)
             self._clear_all_selections()
 
+    def _annotation_anchor(self, page, rects=None):
+        epub = self.pdf_service.epub
+        if not epub:
+            return None
+        with self.pdf_service.lock:
+            return epub.selection(page, rects) if rects else epub.live.anchor(page)
+
+    def _page_highlights(self, highlights, page):
+        fragments = self.pdf_service.epub.fragments if self.pdf_service.epub else {}
+        result = []
+        for item in highlights:
+            if item.get("id") in fragments:
+                rects = fragments[item["id"]].get(page)
+                if rects:
+                    result.append(dict(item, page=page, rects=rects))
+            elif item["page"] == page:
+                result.append(item)
+        return result
+
     def _highlight_active_selection(self, color_hex: str):
         if not self._active_selection or not self.current_path:
             return
         _, page_num, rects, text = self._active_selection
-        self.settings.add_highlight(self.current_path, page_num, rects, text, color_hex)
+        self.settings.add_highlight(self.current_path, page_num, rects, text, color_hex,
+                                    anchor=self._annotation_anchor(page_num, rects))
         self._clear_all_selections()
         self._refresh_page_overlays()
         self._refresh_annotations_drawer()
@@ -1617,7 +1676,8 @@ class ReaderView(QWidget):
         dlg = NoteDialog(t("dialog.note.selection_title"), quote_text=text, parent=self)
         if dlg.exec():
             self.settings.add_highlight(
-                self.current_path, page_num, rects, text, "#FACC15", note=dlg.note_text
+                self.current_path, page_num, rects, text, "#FACC15", note=dlg.note_text,
+                anchor=self._annotation_anchor(page_num, rects)
             )
             self._clear_all_selections()
             self._refresh_page_overlays()
@@ -1628,7 +1688,8 @@ class ReaderView(QWidget):
             return
         dlg = NoteDialog(t("dialog.note.page_title", page=page_num + 1), parent=self)
         if dlg.exec() and dlg.note_text:
-            self.settings.add_page_note(self.current_path, page_num, dlg.note_text)
+            self.settings.add_page_note(self.current_path, page_num, dlg.note_text,
+                                        anchor=self._annotation_anchor(page_num))
             self._refresh_annotations_drawer()
 
     def toggle_current_bookmark(self):
@@ -1637,7 +1698,14 @@ class ReaderView(QWidget):
     def toggle_page_bookmark(self, page_num: int):
         if not self.current_path:
             return
-        self.settings.toggle_bookmark(self.current_path, page_num)
+        if self.pdf_service.epub:
+            with self.pdf_service.lock:
+                self.pdf_service.epub.toggle_bookmark(
+                    self.settings.get_book_annotations(self.current_path), page_num
+                )
+            self.settings.save()
+        else:
+            self.settings.toggle_bookmark(self.current_path, page_num)
         self._sync_bookmark_button()
         self._refresh_page_overlays()
         self._refresh_annotations_drawer()
@@ -1652,6 +1720,9 @@ class ReaderView(QWidget):
         else:
             self.btn_bookmark.setIcon(load_svg_icon("bookmark", "#A1A1AA", 17))
             self.btn_bookmark.setToolTip(t("reader.bookmark_add"))
+        self.fs_bar.bookmark.setIcon(self.btn_bookmark.icon())
+        self.fs_bar.bookmark.setToolTip(self.btn_bookmark.toolTip())
+        self.fs_bar.bookmark.setAccessibleName(self.btn_bookmark.toolTip())
 
     def _refresh_page_overlays(self):
         if not self.current_path:
@@ -1669,13 +1740,13 @@ class ReaderView(QWidget):
         )
 
         lp = self.lbl_left_page.page_num
-        self.lbl_left_page.highlights = [h for h in all_hls if h.get("page") == lp]
+        self.lbl_left_page.highlights = self._page_highlights(all_hls, lp)
         self.lbl_left_page.is_bookmarked = lp in bms
         self.lbl_left_page.update()
 
         if self.lbl_right_page.isVisible():
             rp = self.lbl_right_page.page_num
-            self.lbl_right_page.highlights = [h for h in all_hls if h.get("page") == rp]
+            self.lbl_right_page.highlights = self._page_highlights(all_hls, rp)
             self.lbl_right_page.is_bookmarked = rp in bms
             self.lbl_right_page.update()
 
@@ -1733,13 +1804,13 @@ class ReaderView(QWidget):
         )
         menu.addSeparator()
 
-        dual = self.settings.get("dual_page", False)
+        dual = self.appearance.get("dual_page", False)
         act_dual = menu.addAction(
             load_svg_icon("columns", "#60A5FA" if dual else "#E4E6EB", 14),
             t("ctx.to_single") if dual else t("ctx.to_dual")
         )
         if dual:
-            cover_single = self.settings.get("dual_cover_page", True)
+            cover_single = self.appearance.get("dual_cover_page", True)
             act_cov_single = menu.addAction(
                 load_svg_icon("book-open", "#60A5FA" if cover_single else "#E4E6EB", 14),
                 t("ctx.cover_single")
@@ -1747,18 +1818,22 @@ class ReaderView(QWidget):
         else:
             act_cov_single = None
 
-        preserve_imgs = self.settings.get("preserve_images", True)
+        preserve_imgs = self.appearance.get("preserve_images", True)
         act_preserve = menu.addAction(
             load_svg_icon("image", "#60A5FA" if preserve_imgs else "#E4E6EB", 14),
             t("ctx.preserve_images")
         )
 
-        fit_menu = menu.addMenu(t("ctx.scaling"))
+        epub = self.pdf_service.epub
+        fit_menu = menu.addMenu(t("epub.font" if epub else "ctx.scaling"))
         act_fit_w = fit_menu.addAction(t("popover.fit_width"))
         act_fit_p = fit_menu.addAction(t("popover.fit_page"))
-        fit_menu.addSeparator()
-        act_zoom_in = fit_menu.addAction(t("ctx.zoom_in"))
-        act_zoom_out = fit_menu.addAction(t("ctx.zoom_out"))
+        act_fit_w.setVisible(not epub)
+        act_fit_p.setVisible(not epub)
+        if not epub:
+            fit_menu.addSeparator()
+        act_zoom_in = fit_menu.addAction(t("epub.larger" if epub else "ctx.zoom_in"))
+        act_zoom_out = fit_menu.addAction(t("epub.smaller" if epub else "ctx.zoom_out"))
 
         theme_menu = menu.addMenu(t("ctx.theme"))
         theme_actions = {}
@@ -1933,6 +2008,10 @@ class ReaderView(QWidget):
         super().showEvent(event)
         QApplication.instance().installEventFilter(self)
         self._sync_reading_activity()
+        if self.is_fullscreen:
+            self._reveal_fullscreen_hud()
+        if self.pdf_service.epub:
+            self._reflow_timer.start(1)
 
     def hideEvent(self, event):
         QApplication.instance().removeEventFilter(self)
@@ -1940,9 +2019,13 @@ class ReaderView(QWidget):
         super().hideEvent(event)
 
     def open_book(self, file_path):
+        appearance = ReadingAppearance(self.settings, file_path)
         try:
-            total = self.pdf_service.open_document(file_path)
-        except PdfOpenError as exc:
+            total = self.pdf_service.open_document(
+                file_path, epub_margins=appearance.get("epub_margins"),
+                epub_typography=appearance.get("epub_typography"),
+            )
+        except DocumentOpenError as exc:
             QMessageBox.warning(
                 self.window(), t("reader.open_error.title"),
                 t(f"reader.open_error.{exc}", filename=os.path.basename(file_path)),
@@ -1956,9 +2039,12 @@ class ReaderView(QWidget):
         self._cancel_active_prefetch_workers()
         self.tts_prefetch_cache.clear()
         self.current_path = file_path
+        self.appearance = appearance
+        self.popover.set_book(appearance, self.pdf_service.epub is not None)
         self._last_saved_position = None
         self._previous_location = None
         self._restore_scroll = None
+        self._fullscreen_scroll = None
         self.btn_previous_location.setEnabled(False)
         self._clear_all_selections()
         self.cache_service.clear_pages()
@@ -1966,12 +2052,26 @@ class ReaderView(QWidget):
         state = self.settings.get_book_state(file_path)
         self.current_page = min(state.get("page", 0), max(0, total - 1))
 
-        if self.settings.get("dual_page"):
-            if self.settings.get("dual_cover_page", True):
+        if self.appearance.get("dual_page"):
+            if self.appearance.get("dual_cover_page", True):
                 if self.current_page > 0 and self.current_page % 2 == 0:
                     self.current_page -= 1
             else:
                 self.current_page -= self.current_page % 2
+
+        self._reflow_timer.stop()
+        epub = self.pdf_service.epub
+        if epub:
+            with self.pdf_service.lock:
+                self._epub_anchor = state.get("epub_anchor") or epub.reference.anchor(
+                    max(0, min(epub.total - 1, state["page"]))
+                )
+                if self.isVisible():
+                    self.pdf_service.reflow_epub(self._epub_size(), epub.margins, epub.typography)
+                self.current_page = self._spread_start(epub.live.page(self._epub_anchor))
+                self._anchor_page = self.current_page
+                self._reference_page = max(0, min(epub.total - 1, state["page"]))
+                epub.project(self.settings.get_book_annotations(file_path))
 
         self._reading_session = ReadingSession()
         self._sync_reading_activity()
@@ -1987,7 +2087,7 @@ class ReaderView(QWidget):
         self._sync_bookmark_button()
         self._apply_reading_surface()
 
-        self.btn_dual.setChecked(self.settings.get("dual_page", False))
+        self.btn_dual.setChecked(self.appearance.get("dual_page", False))
 
         self._populate_toc()
         self._refresh_annotations_drawer()
@@ -2026,26 +2126,122 @@ class ReaderView(QWidget):
         if isinstance(page, int):
             self.jump_to_page(page)
 
+    def _epub_size(self):
+        # Use the canvas, not the viewport: scrollbar changes must not cause a reflow loop.
+        columns = 2 if self.appearance.get("dual_page") else 1
+        available = max(300, (self.canvas.width() - 50 - 20 * (columns - 1)) // columns)
+        width = min(self.appearance.get("epub_page_width") or available, available)
+        height = max(360, self.canvas.height() - 50)
+        font = self.appearance.get("epub_font_size", 12)
+        return max(12 * font, round(width / 1.35)), max(14 * font, round(height / 1.35)), font
+
+    def _change_appearance_scope(self, local):
+        self.appearance.set_local(local)
+        self.popover.sync_state()
+        if local:
+            return  # The new profile starts as a copy of the visible settings.
+        self._apply_reading_surface()
+        self.btn_dual.setChecked(self.appearance.get("dual_page"))
+        epub = self.pdf_service.epub
+        if epub:
+            with self.pdf_service.lock:
+                self.current_page = self._anchor_page = self._spread_start(epub.live.page(self._epub_anchor))
+            self._reflow_epub()
+        else:
+            self.current_page = self._spread_start(self.current_page)
+            self.request_render()
+
+    def _on_typography_changed(self, options):
+        if self.pdf_service.epub:
+            self.appearance.set("epub_typography", options)
+            self._reflow_timer.start(180)
+
+    def _on_width_changed(self, width):
+        if self.pdf_service.epub:
+            self.appearance.set("epub_page_width", width)
+            self._reflow_timer.start(180)
+
+    def _on_epub_margins_changed(self, margins):
+        if self.pdf_service.epub:
+            self.appearance.set("epub_margins", margins)
+            self._reflow_timer.start(180)
+
+    def _reflow_epub(self):
+        epub = self.pdf_service.epub
+        if not epub or not self.current_path:
+            return
+        size = self._epub_size()
+        margins = self.appearance.get("epub_margins", {})
+        typography = self.appearance.get("epub_typography")
+        if size == epub.size and margins == epub.margins and typography == epub.typography:
+            self.request_render()
+            return
+        self._cancel_active_prefetch_workers()
+        self._cancel_active_search_worker()
+        self._search_matches = []
+        self._search_idx = -1
+        self.stop_tts()
+        self.tts_prefetch_cache.clear()
+        self.cache_service.clear_pages()
+        self._restore_scroll = None
+        try:
+            with self.pdf_service.lock:
+                previous = epub.live.anchor(self._previous_location[0]) if self._previous_location else None
+                self.pdf_service.reflow_epub(size, margins, typography)
+                if previous:
+                    self._previous_location = (epub.live.page(previous), 0, 0)
+                self.current_page = self._spread_start(epub.live.page(self._epub_anchor))
+                self._anchor_page = self.current_page
+                epub.project(self.settings.get_book_annotations(self.current_path))
+        except DocumentOpenError:
+            self.appearance.set("epub_typography", epub.typography, autosave=False)
+            self.appearance.set("epub_margins", epub.margins)
+            self.popover.sync_state()
+            QMessageBox.warning(self, t("appearance.reader"), t("epub.layout_error"))
+            return
+        self._populate_toc()
+        self._refresh_annotations_drawer()
+        self.request_render()
+        if self._search_query:
+            self._search_debounce.start()
+
+    def _progress_position(self, total):
+        epub = self.pdf_service.epub
+        if not epub:
+            return self.current_page, total, None
+        # Keep the precise offset through repeated layout changes, even in a spread.
+        if self.current_page != self._anchor_page:
+            with self.pdf_service.lock:
+                self._epub_anchor = epub.live.anchor(self.current_page)
+                page = epub.reference.page(self._epub_anchor)
+            last = self._spread_start(total - 1)
+            self._reference_page = (epub.total - 1 if self.current_page == last
+                                    else min(page, max(0, epub.total - 2)))
+            self._anchor_page = self.current_page
+        return self._reference_page, epub.total, self._epub_anchor
+
     def _compute_zoom(self):
         pw, ph = self.pdf_service.get_page_size(self.current_page)
         vp = self.canvas.viewport().size()
         avail_w = max(240, vp.width() - 50)
         avail_h = max(200, vp.height() - 50)
 
-        is_dual = self.settings.get("dual_page", False)
-        is_cover_single = self.settings.get("dual_cover_page", True)
+        is_dual = self.appearance.get("dual_page", False)
+        is_cover_single = self.appearance.get("dual_cover_page", True)
 
         show_dual_canvas = is_dual and not (is_cover_single and self.current_page == 0)
         target_w = (avail_w - 20) / 2.0 if show_dual_canvas else avail_w
 
-        mode = self.settings.get("fit_mode", "fit_width")
+        if self.pdf_service.epub:
+            return round(min(1.35, target_w / pw, avail_h / ph), 3)
+        mode = self.appearance.get("fit_mode", "fit_width")
         if mode == "fit_width":
             z = max(0.3, min(4.0, target_w / max(1.0, pw)))
             return int(z * 1000) / 1000.0
         elif mode == "fit_page":
             z = max(0.3, min(4.0, min(target_w / max(1.0, pw), avail_h / max(1.0, ph))))
             return int(z * 1000) / 1000.0
-        return round(self.settings.get("zoom", 1.35), 3)
+        return round(self.appearance.get("zoom", 1.35), 3)
 
     def _get_words_cached(self, page_num: int) -> list:
         cached = self.cache_service.get_page_words(self.current_path, page_num)
@@ -2067,25 +2263,28 @@ class ReaderView(QWidget):
         self.render_request_id += 1
         if self._restore_scroll and self._restore_scroll[0] != self.current_page:
             self._restore_scroll = None
+        total = self.pdf_service.page_count
+        page, reference_total, anchor = self._progress_position(total)
         if self._reading_session:
-            self._reading_session.clear_pages_if_changed(self.current_page, time.monotonic())
+            self._reading_session.clear_pages_if_changed(page, time.monotonic())
 
         self._clear_all_selections()
         self._cancel_active_prefetch_workers()
         zoom = self._compute_zoom()
-        self.settings.set("zoom", zoom, autosave=False)
+        self._render_zoom = zoom
+        if not self.pdf_service.epub:
+            self.appearance.set("zoom", zoom, autosave=False)
         self.popover.sync_state()
 
-        is_dual = self.settings.get("dual_page", False)
-        is_cover_single = self.settings.get("dual_cover_page", True)
-        preserve = self.settings.get("preserve_images", True)
-        fg = self.settings.get("text_color")
-        bg = self.settings.get("bg_color")
+        is_dual = self.appearance.get("dual_page", False)
+        is_cover_single = self.appearance.get("dual_cover_page", True)
+        preserve = self.appearance.get("preserve_images", True)
+        fg = self.appearance.get("text_color")
+        bg = self.appearance.get("bg_color")
         dpr = self.devicePixelRatioF()
-        total = self.pdf_service.page_count
 
-        percent = int(((self.current_page + 1) / max(1, total)) * 100)
-        self.lbl_fs_status.setText(f"%{percent}  •  {self.current_page + 1} / {total}")
+        if self.is_fullscreen:
+            self._sync_fullscreen_position()
         self.btn_jump_page.setText(f"{self.current_page + 1} / {max(1, total)}")
 
         self._sync_bookmark_button()
@@ -2093,9 +2292,9 @@ class ReaderView(QWidget):
         self._refresh_page_overlays()
         self._position_floating_overlays()
 
-        position = (self.current_page, total)
+        position = (page, reference_total, anchor)
         if (position != self._last_saved_position
-                and self.settings.update_book_progress(self.current_path, self.current_page, total)):
+                and self.settings.update_book_progress(self.current_path, page, reference_total, anchor=anchor)):
             self._last_saved_position = position
 
         left_p = self.current_page
@@ -2143,9 +2342,9 @@ class ReaderView(QWidget):
         self._apply_pixmaps(left_px, right_px)
 
     def _apply_pixmaps(self, left_px: QPixmap, right_px):
-        zoom = self.settings.get("zoom", 1.35)
-        is_dual = self.settings.get("dual_page", False)
-        is_cover_single = self.settings.get("dual_cover_page", True)
+        zoom = self._render_zoom
+        is_dual = self.appearance.get("dual_page", False)
+        is_cover_single = self.appearance.get("dual_cover_page", True)
 
         ann = self.settings.get_book_annotations(self.current_path)
         all_hls = ann.get("highlights", [])
@@ -2153,7 +2352,7 @@ class ReaderView(QWidget):
 
         lp = self.current_page
         left_words = self._get_words_cached(lp)
-        left_hls = [h for h in all_hls if h.get("page") == lp]
+        left_hls = self._page_highlights(all_hls, lp)
         self.lbl_left_page.set_page_data(left_px, lp, zoom, left_words, left_hls, lp in bms)
 
         show_dual_canvas = is_dual and not (is_cover_single and lp == 0)
@@ -2162,7 +2361,7 @@ class ReaderView(QWidget):
         if show_dual_canvas and right_px and not right_px.isNull():
             rp = lp + 1
             right_words = self._get_words_cached(rp)
-            right_hls = [h for h in all_hls if h.get("page") == rp]
+            right_hls = self._page_highlights(all_hls, rp)
             self.lbl_right_page.set_page_data(right_px, rp, zoom, right_words, right_hls, rp in bms)
             self.lbl_right_page.show()
             visible_pages.append(rp)
@@ -2170,9 +2369,12 @@ class ReaderView(QWidget):
             self.lbl_right_page.hide()
 
         if self._reading_session:
+            if self.pdf_service.epub and visible_pages:
+                visible_pages = [self._reference_page]
             self._reading_session.show_pages(visible_pages, time.monotonic())
         self._apply_search_highlights_to_sheets()
-        self.canvas.verticalScrollBar().setValue(0)
+        if not self._fullscreen_scroll or self._fullscreen_scroll[0] != lp:
+            self.canvas.verticalScrollBar().setValue(0)
         if self._restore_scroll and self._restore_scroll[0] == lp:
             _, horizontal, vertical = self._restore_scroll
             self._restore_scroll = None
@@ -2181,6 +2383,8 @@ class ReaderView(QWidget):
             self.canvas.verticalScrollBar().setValue(vertical)
         QTimer.singleShot(0, self._position_floating_overlays)
 
+        if self._fullscreen_scroll:
+            self._schedule_fullscreen_scroll()
         self._queue_neighbor_prefetch(lp, show_dual_canvas)
 
     # -------------------------------------------------------------------------
@@ -2194,8 +2398,8 @@ class ReaderView(QWidget):
             visible_pages.add(left_p + 1)
 
         targets = []
-        is_dual = self.settings.get("dual_page", False)
-        is_cover_single = self.settings.get("dual_cover_page", True)
+        is_dual = self.appearance.get("dual_page", False)
+        is_cover_single = self.appearance.get("dual_cover_page", True)
 
         prev_p = left_p - 1
         if is_dual and is_cover_single and prev_p == 0:
@@ -2217,11 +2421,11 @@ class ReaderView(QWidget):
         elif not is_dual and next_p < total:
             targets.append(next_p)
 
-        zoom = self.settings.get("zoom", 1.35)
-        fg = self.settings.get("text_color")
-        bg = self.settings.get("bg_color")
+        zoom = self._render_zoom
+        fg = self.appearance.get("text_color")
+        bg = self.appearance.get("bg_color")
         dpr = self.devicePixelRatioF()
-        preserve = self.settings.get("preserve_images", True)
+        preserve = self.appearance.get("preserve_images", True)
 
         for p in targets:
             if p in visible_pages or not (0 <= p < total):
@@ -2276,25 +2480,29 @@ class ReaderView(QWidget):
             self.toc_tree.blockSignals(False)
 
     def _open_appearance_popover(self):
-        self.popover.sync_state()
-        pos = self.btn_appearance.mapToGlobal(
-            QPoint(self.btn_appearance.width() - self.popover.width(), self.btn_appearance.height() + 8)
-        )
-        self.popover.move(pos)
-        self.popover.show()
+        if self.is_fullscreen:
+            self.popover.open_at(self.fs_bar.appearance, above=True)
+        else:
+            self.popover.open_at(self.btn_appearance)
 
     def _on_theme_changed(self, fg, bg):
-        self.settings.set("text_color", fg, autosave=False)
-        self.settings.set("bg_color", bg, autosave=True)
+        self.appearance.set("text_color", fg, autosave=False)
+        self.appearance.set("bg_color", bg, autosave=True)
         self.popover.sync_state()
         self._apply_reading_surface()
         self.request_render()
 
     def _on_layout_changed(self, dual: bool):
-        self.settings.set("dual_page", dual)
+        self.appearance.set("dual_page", dual)
         self.btn_dual.setChecked(dual)
+        if self.pdf_service.epub:
+            with self.pdf_service.lock:
+                page = self.pdf_service.epub.live.page(self._epub_anchor)
+            self.current_page = self._anchor_page = self._spread_start(page)
+            self._reflow_epub()
+            return
         if dual:
-            if self.settings.get("dual_cover_page", True):
+            if self.appearance.get("dual_cover_page", True):
                 if self.current_page > 0 and self.current_page % 2 == 0:
                     self.current_page -= 1
             else:
@@ -2306,8 +2514,14 @@ class ReaderView(QWidget):
         self._on_layout_changed(self.btn_dual.isChecked())
 
     def _on_cover_page_changed(self, enabled: bool):
-        self.settings.set("dual_cover_page", enabled)
-        if self.settings.get("dual_page", False):
+        self.appearance.set("dual_cover_page", enabled)
+        if self.pdf_service.epub:
+            with self.pdf_service.lock:
+                page = self.pdf_service.epub.live.page(self._epub_anchor)
+            self.current_page = self._anchor_page = self._spread_start(page)
+            self.request_render()
+            return
+        if self.appearance.get("dual_page", False):
             if enabled:
                 if self.current_page > 0 and self.current_page % 2 == 0:
                     self.current_page -= 1
@@ -2316,26 +2530,35 @@ class ReaderView(QWidget):
             self.request_render()
 
     def _on_preserve_images_changed(self, enabled: bool):
-        self.settings.set("preserve_images", enabled)
+        self.appearance.set("preserve_images", enabled)
         self.cache_service.clear_pages()
         self.request_render()
 
     def _on_fit_mode_changed(self, mode):
-        self.settings.set("fit_mode", mode)
+        self.appearance.set("fit_mode", mode)
         self.popover.sync_state()
         self.request_render()
 
     def step_zoom(self, delta):
-        self.settings.set("fit_mode", "manual", autosave=False)
-        snapped = round(self.settings.get("zoom", 1.35) * 20) / 20.0
-        new_zoom = round(max(0.30, min(4.00, snapped + delta)), 2)
-        self.settings.set("zoom", new_zoom)
-        self.popover.sync_state()
-        self.request_render()
+        if self.pdf_service.epub:
+            self._set_scale(self.appearance.get("epub_font_size") + (1 if delta > 0 else -1))
+        else:
+            self._set_scale(round(self.appearance.get("zoom") * 20) * 5 + round(delta * 100))
+
+    def _set_scale(self, value):
+        if self.pdf_service.epub:
+            self.appearance.set("epub_font_size", max(8, min(28, value)))
+            self._reflow_epub()
+        else:
+            self.appearance.set("fit_mode", "manual", autosave=False)
+            self.appearance.set("zoom", max(30, min(400, value)) / 100)
+            self.request_render()
 
     def _toggle_toc(self):
         self.toc_drawer.setVisible(self.btn_toc.isChecked())
-        if self.settings.get("fit_mode") != "manual":
+        if self.pdf_service.epub:
+            self._reflow_timer.start(180)
+        elif self.appearance.get("fit_mode") != "manual":
             self.request_render()
 
     def _translate_previous_location(self):
@@ -2359,9 +2582,9 @@ class ReaderView(QWidget):
             self.jump_to_page(page, remember=False)
 
     def _spread_start(self, page):
-        if not self.settings.get("dual_page"):
+        if not self.appearance.get("dual_page"):
             return page
-        if self.settings.get("dual_cover_page", True):
+        if self.appearance.get("dual_cover_page", True):
             return page - 1 if page > 0 and page % 2 == 0 else page
         return page - page % 2
 
@@ -2386,8 +2609,8 @@ class ReaderView(QWidget):
         self.request_render()
 
     def prev_page(self):
-        is_dual = self.settings.get("dual_page", False)
-        is_cover_single = self.settings.get("dual_cover_page", True)
+        is_dual = self.appearance.get("dual_page", False)
+        is_cover_single = self.appearance.get("dual_cover_page", True)
 
         if is_dual:
             if is_cover_single and self.current_page == 1:
@@ -2402,8 +2625,8 @@ class ReaderView(QWidget):
             self.request_render()
 
     def next_page(self):
-        is_dual = self.settings.get("dual_page", False)
-        is_cover_single = self.settings.get("dual_cover_page", True)
+        is_dual = self.appearance.get("dual_page", False)
+        is_cover_single = self.appearance.get("dual_cover_page", True)
 
         if is_dual:
             if is_cover_single and self.current_page == 0:
@@ -2417,20 +2640,56 @@ class ReaderView(QWidget):
             self.current_page += step
             self.request_render()
 
+    def remember_fullscreen_scroll(self):
+        """Save the visible PDF position before Qt starts resizing the window."""
+        if not self.current_path or self.pdf_service.epub or self.lbl_left_page.page_num != self.current_page:
+            return
+        zoom = self.lbl_left_page.zoom
+        self._fullscreen_scroll = (
+            self.current_page,
+            self.canvas.horizontalScrollBar().value() / zoom,
+            self.canvas.verticalScrollBar().value() / zoom,
+        )
+
+    def _schedule_fullscreen_scroll(self):
+        # Several resize events can render cached and uncached pages in sequence.
+        # Only restore once the newest layout has updated its scroll ranges.
+        request = self.render_request_id
+
+        def restore():
+            if request != self.render_request_id or not self._fullscreen_scroll:
+                return
+            page, x, y = self._fullscreen_scroll
+            self._fullscreen_scroll = None
+            if page == self.current_page:
+                zoom = self.lbl_left_page.zoom
+                self.canvas.horizontalScrollBar().setValue(round(x * zoom))
+                self.canvas.verticalScrollBar().setValue(round(y * zoom))
+
+        QTimer.singleShot(0, self, restore)
+
     def set_fullscreen_mode(self, active):
         self.is_fullscreen = active
         self.top_bar.setVisible(not active)
         self.bottom_bar_wrap.setVisible(not active)
         self.tts_bar.setVisible(not active and self.tts_active)
-        self.btn_exit_fs.setVisible(active)
-        self.lbl_fs_status.setVisible(active)
+        self.btn_float_prev.hide()
+        self.btn_float_next.hide()
         if active:
-            self._fs_hud_timer.start()
-            QTimer.singleShot(0, self._position_floating_overlays)
+            self._sync_fullscreen_position()
+            self._reveal_fullscreen_hud()
         else:
             self._fs_hud_timer.stop()
-        if self.settings.get("fit_mode") != "manual":
+            self.fs_bar.hide()
+        if self.isVisible() and not self.search_overlay.isVisible():
+            self.canvas.setFocus()
+        QTimer.singleShot(0, self._position_floating_overlays)
+        if self.pdf_service.epub:
+            self._reflow_timer.start(180)
+        elif self.appearance.get("fit_mode") != "manual":
             self.request_render()
+        elif self._fullscreen_scroll:
+            self._schedule_fullscreen_scroll()
 
     def _refresh_overflow_menu(self):
         self._overflow_menu.clear()
@@ -2448,7 +2707,13 @@ class ReaderView(QWidget):
             button.setVisible(not narrow)
         self._refresh_elided_title()
         QTimer.singleShot(0, self._position_floating_overlays)
-        if self.pdf_service.page_count > 0 and self.settings.get("fit_mode") != "manual":
+        if self.pdf_service.epub:
+            self._reflow_timer.start(180)
+        elif self.pdf_service.page_count > 0 and self.appearance.get("fit_mode") != "manual":
+            # Windows may report the final window size after a cached render has
+            # already restored the position for the intermediate size.
+            if self._fullscreen_scroll is None and self._restore_scroll is None:
+                self.remember_fullscreen_scroll()
             self.request_render()
 
     def close_book(self):
@@ -2456,6 +2721,11 @@ class ReaderView(QWidget):
         self.back_to_library.emit()
 
     def release_book(self):
+        self._fullscreen_scroll = None
+        self._fs_hud_timer.stop()
+        self.fs_bar.hide()
+        self.popover.hide()
+        self._reflow_timer.stop()
         self._flush_reading_session()
         self._reading_timer.stop()
         self._reading_session = None

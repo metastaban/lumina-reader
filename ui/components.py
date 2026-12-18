@@ -2,18 +2,20 @@ import os
 import time
 from PySide6.QtWidgets import (
     QWidget, QFrame, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QTextEdit,
-    QPushButton, QGridLayout, QColorDialog, QGraphicsDropShadowEffect,
+    QPushButton, QGridLayout, QGraphicsDropShadowEffect,
     QDialog, QCheckBox, QProgressBar, QApplication, QScrollArea
 )
 from PySide6.QtGui import QIcon, QIconEngine, QPixmap, QPainter, QPen, QColor, QCursor, QRadialGradient, QFontMetrics
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtCore import Qt, Signal, QByteArray, QTimer, QRectF, QPointF, QPoint, QSize, QEvent
-from config.settings import ICONS_DIR, READING_PRESETS, LOGO_PATH, HIGHLIGHT_COLORS
+from config.settings import ICONS_DIR, LOGO_PATH, HIGHLIGHT_COLORS
 from ui.theme import set_style, themed_hex, set_icon_label
 from config.i18n import t
 from services.tts_service import TTS_VOICES
+from config.formats import BOOK_EXTENSIONS
 
 FALLBACK_SVGS = {
+    "swap": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h17l-4-4M21 17H4l4 4"/></svg>',
     "more": '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>',
     "library": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>',
     "archive": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5" rx="1"/><line x1="10" y1="12" x2="14" y2="12"/></svg>',
@@ -583,7 +585,7 @@ class BufferingView(QFrame):
 
 
 class SearchOverlayBar(QFrame):
-    """Floating search controls for the active PDF."""
+    """Floating search controls for the active book."""
     query_changed = Signal(str)
     next_clicked = Signal()
     prev_clicked = Signal()
@@ -977,42 +979,42 @@ class AddLibraryDialog(QDialog):
         self.setFixedWidth(490)
         self.setObjectName("StyledDialog")
 
-        self.detected_subfolders = self._find_pdf_subfolders(folder_path)
-        self.root_pdf_count = self._count_direct_pdfs(folder_path)
+        self.detected_subfolders = self._find_book_subfolders(folder_path)
+        self.root_book_count = self._count_direct_books(folder_path)
         self.mode = "subfolders" if self.detected_subfolders else "single"
 
         self._build_ui()
         self._sync_mode_ui()
 
     @staticmethod
-    def _contains_any_pdf(dir_path: str) -> bool:
+    def _contains_any_book(dir_path: str) -> bool:
         try:
             for _, _, files in os.walk(dir_path):
-                if any(f.lower().endswith(".pdf") for f in files):
+                if any(f.lower().endswith(BOOK_EXTENSIONS) for f in files):
                     return True
         except Exception:
             pass
         return False
 
-    def _find_pdf_subfolders(self, parent_dir: str) -> list:
+    def _find_book_subfolders(self, parent_dir: str) -> list:
         found = []
         try:
             entries = sorted(os.listdir(parent_dir), key=lambda s: s.lower())
             for entry in entries:
                 full = os.path.join(parent_dir, entry)
                 if os.path.isdir(full) and not entry.startswith("."):
-                    if self._contains_any_pdf(full):
+                    if self._contains_any_book(full):
                         found.append((entry, full))
         except Exception:
             pass
         return found
 
     @staticmethod
-    def _count_direct_pdfs(dir_path: str) -> int:
+    def _count_direct_books(dir_path: str) -> int:
         try:
             return sum(
                 1 for f in os.listdir(dir_path)
-                if f.lower().endswith(".pdf") and os.path.isfile(os.path.join(dir_path, f))
+                if f.lower().endswith(BOOK_EXTENSIONS) and os.path.isfile(os.path.join(dir_path, f))
             )
         except Exception:
             return 0
@@ -1082,10 +1084,10 @@ class AddLibraryDialog(QDialog):
             sp_layout.addWidget(lbl_none)
 
         self.chk_include_root = QCheckBox(
-            t("dialog.add_lib.include_root_pdfs", count=self.root_pdf_count, name=self.root_name)
+            t("dialog.add_lib.include_root_pdfs", count=self.root_book_count, name=self.root_name)
         )
-        self.chk_include_root.setChecked(self.root_pdf_count > 0)
-        self.chk_include_root.setVisible(self.root_pdf_count > 0)
+        self.chk_include_root.setChecked(self.root_book_count > 0)
+        self.chk_include_root.setVisible(self.root_book_count > 0)
         set_style(self.chk_include_root, MODERN_CHECKBOX_QSS + "QCheckBox { padding-top: 4px; }")
         sp_layout.addWidget(self.chk_include_root)
 
@@ -1141,7 +1143,7 @@ class AddLibraryDialog(QDialog):
         is_sub = (self.mode == "subfolders")
         self.subfolders_panel.setVisible(is_sub)
         self.single_panel.setVisible(not is_sub)
-        can_submit = bool(self.detected_subfolders or self.root_pdf_count > 0) if is_sub else True
+        can_submit = bool(self.detected_subfolders or self.root_book_count > 0) if is_sub else True
         self.btn_ok.setEnabled(can_submit)
         self.adjustSize()
 
@@ -1154,7 +1156,7 @@ class AddLibraryDialog(QDialog):
                     "folder_path": sub_path,
                     "include_subfolders": True,
                 })
-            if self.root_pdf_count > 0 and self.chk_include_root.isChecked():
+            if self.root_book_count > 0 and self.chk_include_root.isChecked():
                 items.append({
                     "name": self.root_name,
                     "folder_path": self.folder_path,
@@ -1527,271 +1529,32 @@ class SegmentedControl(QFrame):
                 self.buttons[k].setText(text)
 
 
-class AppearancePopover(QFrame):
-    theme_changed = Signal(int, int)
-    layout_changed = Signal(bool)
-    cover_page_changed = Signal(bool)
-    preserve_images_changed = Signal(bool)
-    fit_mode_changed = Signal(str)
-    zoom_step = Signal(float)
+class ColorButton(QPushButton):
+    """A real swatch inside the button, independent of theme and focus borders."""
 
-    def __init__(self, settings, parent=None):
-        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint)
-        self.settings = settings
-        self.setObjectName("AppearancePopover")
-        self.setFixedWidth(322)
+    def __init__(self, text):
+        super().__init__(text)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setIconSize(QSize(22, 18))
+        self.setMinimumHeight(36)
+        set_style(self, "padding: 6px 10px; font-size: 12px; font-weight: 500;")
+        self._color = None
 
-        shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(32)
-        shadow.setOffset(0, 12)
-        shadow.setColor(QColor(0, 0, 0, 185))
-        self.setGraphicsEffect(shadow)
-
-        self._build_ui()
-
-    def _build_ui(self):
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 18)
-        layout.setSpacing(13)
-
-        self.lbl_layout = QLabel(t("popover.layout"))
-        self.lbl_layout.setObjectName("PopoverSectionTitle")
-        self.seg_layout = SegmentedControl([
-            ("single", t("popover.single")),
-            ("dual", t("popover.dual"))
-        ])
-        self.seg_layout.set_value("dual" if self.settings.get("dual_page") else "single")
-        self.seg_layout.changed.connect(lambda k: self.layout_changed.emit(k == "dual"))
-
-        self.chk_cover_single = QCheckBox(t("popover.cover_single"))
-        self.chk_cover_single.setCursor(QCursor(Qt.PointingHandCursor))
-        set_style(self.chk_cover_single, MODERN_CHECKBOX_QSS)
-        self.chk_cover_single.setChecked(bool(self.settings.get("dual_cover_page", True)))
-        self.chk_cover_single.setVisible(bool(self.settings.get("dual_page", False)))
-        self.chk_cover_single.toggled.connect(self.cover_page_changed.emit)
-
-        self.lbl_zoom = QLabel(t("popover.scaling"))
-        self.lbl_zoom.setObjectName("PopoverSectionTitle")
-
-        fit_btn_qss = """
-            QPushButton {
-                background-color: #090A0F;
-                color: #A1A1AA;
-                border: 1px solid rgba(255, 255, 255, 0.06);
-                border-radius: 8px;
-                padding: 7px 10px;
-                font-size: 12px;
-                font-weight: 600;
-            }
-            QPushButton:hover {
-                background-color: rgba(255, 255, 255, 0.06);
-                color: #F4F4F5;
-            }
-            QPushButton:checked {
-                background-color: rgba(37, 99, 235, 0.18);
-                color: #93C5FD;
-                border: 1px solid rgba(59, 130, 246, 0.45);
-            }
-        """
-
-        fit_row = QHBoxLayout()
-        fit_row.setSpacing(6)
-        self.btn_fit_page = QPushButton(f" {t('popover.fit_page')}")
-        self.btn_fit_page.setIcon(load_svg_icon("fit-page", "#E4E6EB", 15))
-        self.btn_fit_page.setCheckable(True)
-        set_style(self.btn_fit_page, fit_btn_qss)
-        self.btn_fit_page.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_fit_page.clicked.connect(lambda: self.fit_mode_changed.emit("fit_page"))
-
-        self.btn_fit_width = QPushButton(f" {t('popover.fit_width')}")
-        self.btn_fit_width.setIcon(load_svg_icon("fit-width", "#E4E6EB", 15))
-        self.btn_fit_width.setCheckable(True)
-        set_style(self.btn_fit_width, fit_btn_qss)
-        self.btn_fit_width.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_fit_width.clicked.connect(lambda: self.fit_mode_changed.emit("fit_width"))
-
-        fit_row.addWidget(self.btn_fit_page)
-        fit_row.addWidget(self.btn_fit_width)
-
-        zoom_wrap = QFrame()
-        set_style(zoom_wrap,
-            "background-color: #090A0F; border: 1px solid rgba(255,255,255,0.05); border-radius: 8px;"
-        )
-        zoom_row = QHBoxLayout(zoom_wrap)
-        zoom_row.setContentsMargins(4, 3, 4, 3)
-        zoom_row.setSpacing(6)
-
-        self.btn_minus = QPushButton()
-        self.btn_minus.setIcon(load_svg_icon("minus", "#E4E6EB", 15))
-        self.btn_minus.setObjectName("IconToolBtn")
-        self.btn_minus.setToolTip(t("popover.zoom_out"))
-        self.btn_minus.setFixedSize(34, 28)
-        self.btn_minus.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_minus.clicked.connect(lambda: self.zoom_step.emit(-0.05))
-
-        self.lbl_zoom_val = QLabel("%135")
-        self.lbl_zoom_val.setAlignment(Qt.AlignCenter)
-        set_style(self.lbl_zoom_val, "font-weight: 700; font-size: 13px; color: #F4F4F5;")
-
-        self.btn_plus = QPushButton()
-        self.btn_plus.setIcon(load_svg_icon("plus", "#E4E6EB", 15))
-        self.btn_plus.setObjectName("IconToolBtn")
-        self.btn_plus.setToolTip(t("popover.zoom_in"))
-        self.btn_plus.setFixedSize(34, 28)
-        self.btn_plus.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_plus.clicked.connect(lambda: self.zoom_step.emit(0.05))
-
-        zoom_row.addWidget(self.btn_minus)
-        zoom_row.addWidget(self.lbl_zoom_val, 1)
-        zoom_row.addWidget(self.btn_plus)
-
-        self.lbl_themes = QLabel(t("popover.themes"))
-        self.lbl_themes.setObjectName("PopoverSectionTitle")
-
-        grid = QGridLayout()
-        grid.setSpacing(8)
-        self.preset_buttons = []
-        for idx, preset in enumerate(READING_PRESETS):
-            btn = QPushButton(f"Aa  {t('preset.' + preset['key'])}")
-            btn.setCursor(QCursor(Qt.PointingHandCursor))
-            btn.clicked.connect(
-                lambda checked=False, fg=preset["fg"], bg=preset["bg"]: self.theme_changed.emit(fg, bg)
-            )
-            grid.addWidget(btn, idx // 2, idx % 2)
-            self.preset_buttons.append((btn, preset))
-
-        self.chk_preserve_images = QCheckBox(t("popover.preserve_images"))
-        self.chk_preserve_images.setToolTip(t("popover.preserve_images_tip"))
-        self.chk_preserve_images.setCursor(QCursor(Qt.PointingHandCursor))
-        set_style(self.chk_preserve_images, MODERN_CHECKBOX_QSS)
-        self.chk_preserve_images.setChecked(bool(self.settings.get("preserve_images", True)))
-        self.chk_preserve_images.toggled.connect(self.preserve_images_changed.emit)
-
-        self.lbl_custom = QLabel(t("popover.custom_colors"))
-        self.lbl_custom.setObjectName("PopoverSectionTitle")
-
-        custom_row = QHBoxLayout()
-        custom_row.setSpacing(8)
-        self.btn_bg_color = QPushButton(t("popover.bg_color"))
-        self.btn_bg_color.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_bg_color.clicked.connect(self._pick_bg)
-
-        self.btn_fg_color = QPushButton(t("popover.fg_color"))
-        self.btn_fg_color.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_fg_color.clicked.connect(self._pick_fg)
-
-        custom_row.addWidget(self.btn_bg_color)
-        custom_row.addWidget(self.btn_fg_color)
-
-        layout.addWidget(self.lbl_layout)
-        layout.addWidget(self.seg_layout)
-        layout.addWidget(self.chk_cover_single)
-        layout.addWidget(self.lbl_zoom)
-        layout.addLayout(fit_row)
-        layout.addWidget(zoom_wrap)
-        layout.addWidget(self.lbl_themes)
-        layout.addLayout(grid)
-        layout.addWidget(self.chk_preserve_images)
-        layout.addWidget(self.lbl_custom)
-        layout.addLayout(custom_row)
-
-        self.sync_state()
-
-    def _sync_preset_styles(self):
-        cur_bg = self.settings.get("bg_color")
-        cur_fg = self.settings.get("text_color")
-        for btn, preset in self.preset_buttons:
-            bg_hex = f"#{preset['bg']:06x}"
-            fg_hex = f"#{preset['fg']:06x}"
-            is_active = (cur_bg == preset["bg"] and cur_fg == preset["fg"])
-            label_base = t("preset." + preset["key"])
-            btn.setText(f"✓ {label_base}" if is_active else f"Aa  {label_base}")
-            border_css = "2px solid #3B82F6" if is_active else "1px solid rgba(255, 255, 255, 0.14)"
-            set_style(btn, f"""
-                QPushButton {{
-                    background-color: {bg_hex};
-                    color: {fg_hex};
-                    border: {border_css};
-                    border-radius: 8px;
-                    padding: 8px 6px;
-                    font-weight: 600;
-                    font-size: 12px;
-                }}
-                QPushButton:hover {{
-                    border: 1.5px solid #60A5FA;
-                }}
-            """, literal_colors=(bg_hex, fg_hex))
-
-    def retranslate_ui(self):
-        self.lbl_layout.setText(t("popover.layout"))
-        self.seg_layout.set_labels({"single": t("popover.single"), "dual": t("popover.dual")})
-        self.chk_cover_single.setText(t("popover.cover_single"))
-        self.lbl_zoom.setText(t("popover.scaling"))
-        self.btn_fit_page.setText(f" {t('popover.fit_page')}")
-        self.btn_fit_width.setText(f" {t('popover.fit_width')}")
-        self.btn_minus.setToolTip(t("popover.zoom_out"))
-        self.btn_plus.setToolTip(t("popover.zoom_in"))
-        self.lbl_themes.setText(t("popover.themes"))
-        self._sync_preset_styles()
-        self.chk_preserve_images.setText(t("popover.preserve_images"))
-        self.chk_preserve_images.setToolTip(t("popover.preserve_images_tip"))
-        self.lbl_custom.setText(t("popover.custom_colors"))
-        self.btn_bg_color.setText(t("popover.bg_color"))
-        self.btn_fg_color.setText(t("popover.fg_color"))
-
-    def sync_state(self):
-        fit = self.settings.get("fit_mode")
-        is_dual = bool(self.settings.get("dual_page", False))
-        self.btn_fit_page.setChecked(fit == "fit_page")
-        self.btn_fit_width.setChecked(fit == "fit_width")
-        self.seg_layout.set_value("dual" if is_dual else "single")
-
-        self.chk_cover_single.blockSignals(True)
-        self.chk_cover_single.setChecked(bool(self.settings.get("dual_cover_page", True)))
-        self.chk_cover_single.setVisible(is_dual)
-        self.chk_cover_single.blockSignals(False)
-
-        self.chk_preserve_images.blockSignals(True)
-        self.chk_preserve_images.setChecked(bool(self.settings.get("preserve_images", True)))
-        self.chk_preserve_images.blockSignals(False)
-
-        self.lbl_zoom_val.setText(f"%{round(self.settings.get('zoom', 1.35) * 100)}")
-        self._sync_preset_styles()
-
-        bg_hex = f"#{self.settings.get('bg_color'):06x}"
-        fg_hex = f"#{self.settings.get('text_color'):06x}"
-        swatch_qss = """
-            QPushButton {{
-                background-color: #090A0F;
-                color: #E4E6EB;
-                border: 1px solid rgba(255, 255, 255, 0.08);
-                border-left: 16px solid {swatch};
-                border-radius: 8px;
-                padding: 7px 10px;
-                font-size: 12px;
-                font-weight: 500;
-                text-align: left;
-            }}
-            QPushButton:hover {{
-                background-color: rgba(255, 255, 255, 0.05);
-                border-color: rgba(59, 130, 246, 0.45);
-            }}
-        """
-        set_style(self.btn_bg_color, swatch_qss.format(swatch=bg_hex), literal_colors=(bg_hex,))
-        set_style(self.btn_fg_color, swatch_qss.format(swatch=fg_hex), literal_colors=(fg_hex,))
-        if self.isVisible():
-            self.adjustSize()
-
-    def _pick_bg(self):
-        cur = QColor(f"#{self.settings.get('bg_color'):06x}")
-        color = QColorDialog.getColor(cur, self, t("popover.pick_bg"))
-        if color.isValid():
-            bg = int(color.name().lstrip("#"), 16)
-            self.theme_changed.emit(self.settings.get("text_color"), bg)
-
-    def _pick_fg(self):
-        cur = QColor(f"#{self.settings.get('text_color'):06x}")
-        color = QColorDialog.getColor(cur, self, t("popover.pick_fg"))
-        if color.isValid():
-            fg = int(color.name().lstrip("#"), 16)
-            self.theme_changed.emit(fg, self.settings.get("bg_color"))
+    def set_color(self, value):
+        if self._color == value:
+            return
+        self._color = value
+        color = QColor.fromRgb(value)
+        swatch = QPixmap(44, 36)
+        swatch.setDevicePixelRatio(2)
+        swatch.fill(Qt.transparent)
+        painter = QPainter(swatch)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setBrush(color)
+        painter.setPen(QPen(QColor(0, 0, 0, 85) if color.lightness() > 128
+                            else QColor(255, 255, 255, 110), 1))
+        painter.drawRoundedRect(QRectF(0.5, 0.5, 17, 17), 4, 4)
+        painter.end()
+        self.setIcon(QIcon(swatch))
+        self.setToolTip(color.name().upper())
+        self.setAccessibleDescription(self.toolTip())

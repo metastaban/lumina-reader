@@ -1,14 +1,18 @@
+#ifndef BuildDir
+  #define BuildDir "dist\LuminaReader"
+#endif
+
 [Setup]
 AppId={{8F4B2C1A-9D3E-4A7B-B6C5-1E2F3A4B5C6D}
 AppName=Lumina Reader
-AppVersion=1.8.0
+AppVersion=1.9.0
 AppPublisher=Lumina
 DefaultDirName={autopf}\Lumina Reader
 DefaultGroupName=Lumina Reader
 UninstallDisplayIcon={app}\LuminaReader.exe
 SetupIconFile=assets\icons\app_icon.ico
 OutputDir=release
-OutputBaseFilename=LuminaReader_Setup_v1.8.0
+OutputBaseFilename=LuminaReader_Setup_v1.9.0
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
@@ -22,7 +26,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "dist\LuminaReader\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#BuildDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\Lumina Reader"; Filename: "{app}\LuminaReader.exe"

@@ -1,12 +1,18 @@
+from config.formats import book_format
+from services.epub_service import open_epub, read_cover
 import fitz  # PyMuPDF
 from PySide6.QtGui import QImage, QPainter
-from PySide6.QtCore import QRectF
+from PySide6.QtCore import QRectF, Qt
 
 
 class RenderService:
     @staticmethod
     def render_cover_image(file_path, target_height: int = 520) -> QImage:
-        doc = fitz.open(file_path)
+        if book_format(file_path) == "epub":
+            image = read_cover(file_path)
+            if not image.isNull():
+                return image.scaledToHeight(target_height, Qt.SmoothTransformation)
+        doc = open_epub(file_path) if book_format(file_path) == "epub" else fitz.open(file_path)
         if len(doc) == 0:
             doc.close()
             return QImage()
@@ -100,7 +106,7 @@ class RenderService:
             img_infos = []
 
         bboxes = [info.get("bbox") for info in img_infos if info.get("bbox")]
-        if not bboxes:
+        if not bboxes and page.parent.is_pdf:
             for img in page.get_images(full=True):
                 xref = img[0]
                 for r in page.get_image_rects(xref):

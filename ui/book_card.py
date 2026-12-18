@@ -12,6 +12,7 @@ from PySide6.QtGui import (
 from PySide6.QtCore import Qt, Signal, QRectF
 from ui.components import load_svg_icon
 from ui.theme import font_family, set_style
+from config.formats import book_format
 from config.i18n import t, Translator
 
 
@@ -22,10 +23,11 @@ class CoverArtwork(QWidget):
     COVER_H = 248
     RADIUS = 9.0
 
-    def __init__(self, cover_pixmap: QPixmap, title: str, parent=None):
+    def __init__(self, cover_pixmap: QPixmap, title: str, parent=None, *, fmt='pdf'):
         super().__init__(parent)
         self.setFixedSize(self.COVER_W, self.COVER_H)
         self._title = title
+        self._format = fmt
         self._progress = 0
         self._hovered = False
         self._prepared_pixmap = self._prepare_cover(cover_pixmap)
@@ -91,10 +93,14 @@ class CoverArtwork(QWidget):
                 self._title
             )
 
-            painter.setPen(QColor("#64748B"))
-            badge_font = QFont(font_family(), 8, QFont.Bold)
-            painter.setFont(badge_font)
-            painter.drawText(QRectF(18, self.COVER_H - 28, 60, 18), Qt.AlignLeft, "PDF")
+        badge = QRectF(10, 10, 46 if self._format == "epub" else 37, 20)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor("#047857" if self._format == "epub" else "#B42332"))
+        painter.drawRoundedRect(badge, 5, 5)
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QColor("#FFFFFF"))
+        painter.setFont(QFont(font_family(), 8, QFont.Bold))
+        painter.drawText(badge, Qt.AlignCenter, self._format.upper())
 
         # 2. Spine shading
         spine_grad = QLinearGradient(0, 0, 12, 0)
@@ -239,7 +245,7 @@ class BookCard(QFrame):
         layout.setSpacing(0)
 
         # 1. Book cover
-        self.cover_art = CoverArtwork(cover_pixmap, self.display_title)
+        self.cover_art = CoverArtwork(cover_pixmap, self.display_title, fmt=book_format(self.file_path))
         self.cover_art.setContextMenuPolicy(Qt.NoContextMenu)
 
         # 2. Title with room for two lines
@@ -341,8 +347,10 @@ class BookCard(QFrame):
         total = max(1, self.meta.get("total_pages", 1))
         page = book_state.get("page", 0)
         percent = int(((page + 1) / total) * 100) if page > 0 else 0
-        if page >= total - 1 and total > 1:
+        if book_state.get("status_override") == "completed" or (page >= total - 1 and total > 1):
             percent = 100
+        elif book_state.get("status_override") == "reading" and not page:
+            percent = 1
 
         self.cover_art.set_progress(percent)
         self.lbl_pages.setText(t("card.pages_short", total=total))
@@ -358,7 +366,7 @@ class BookCard(QFrame):
                 font-weight: 600;
                 font-size: 10.5px;
             """)
-        elif page > 0:
+        elif percent > 0:
             self.lbl_badge.setText(f"%{percent} • S.{page + 1}")
             set_style(self.lbl_badge, """
                 background-color: rgba(59, 130, 246, 0.14);

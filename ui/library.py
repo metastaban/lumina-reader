@@ -17,11 +17,12 @@ from ui.archive_view import ArchiveBookDialog
 from ui.components import (
     load_svg_icon, BufferingView, load_brand_pixmap,
     AddLibraryDialog, RenameLibraryDialog, ModernComboBox,
-    RemoveBookDialog
+    RemoveBookDialog, SegmentedControl
 )
-from workers.pdf_worker import MultiLibraryScanWorker
+from workers.document_worker import MultiLibraryScanWorker
 from ui.theme import palette_color, set_icon_label, set_style
 from config.i18n import t, Translator
+from config.formats import book_format
 from config.text_search import search_key, sort_key
 
 
@@ -750,14 +751,21 @@ class LibraryView(QWidget):
         self.hide_completed = QCheckBox(t("library.hide_completed"))
         self.hide_completed.setChecked(self.settings.get("library_hide_completed", False))
         self.hide_completed.toggled.connect(self._on_hide_completed_changed)
+        self.format_filter = SegmentedControl([("all", ""), ("pdf", ""), ("epub", "")])
+        self.active_format = self.settings.get("library_format", "all")
+        if self.active_format not in self.format_filter.buttons:
+            self.active_format = "all"
+        self.format_filter.set_value(self.active_format)
+        self.format_filter.changed.connect(self._set_format)
+        top_bar.addWidget(self.format_filter)
         view_options = QHBoxLayout()
+        view_options.addWidget(self.sort_combo)
         view_options.addWidget(self.group_combo)
         view_options.addWidget(self.hide_completed)
         view_options.addStretch()
 
         c_layout.addLayout(title_col)
         top_bar.addWidget(self.search_input, 1, Qt.AlignVCenter)
-        top_bar.addWidget(self.sort_combo, 0, Qt.AlignVCenter)
         top_bar.addStretch()
 
         self.scroll = QScrollArea()
@@ -821,6 +829,11 @@ class LibraryView(QWidget):
         inner_layout.addWidget(self.hero_card)
         inner_layout.addWidget(self.buffering_view)
         inner_layout.addWidget(self.empty_state)
+        self.no_matches = QLabel(t("library.no_matches"))
+        self.no_matches.setObjectName("PageDescription")
+        self.no_matches.setAlignment(Qt.AlignCenter)
+        self.no_matches.hide()
+        inner_layout.addWidget(self.no_matches)
         inner_layout.addWidget(self.sections_container)
         inner_layout.addStretch()
 
@@ -846,7 +859,7 @@ class LibraryView(QWidget):
         preferred = self.settings.get("library_grouping")
         if preferred is None:
             preferred = "library" if self.settings.get("group_by_library", True) else "none"
-        modes = ["none", "author"]
+        modes = ["none", "author", "format"]
         if can_group_by_library:
             modes.insert(1, "library")
         self.group_combo.blockSignals(True)
@@ -892,6 +905,7 @@ class LibraryView(QWidget):
         self.sort_combo.setItemText(1, t("library.sort.title"))
         self.sort_combo.setItemText(2, t("library.sort.progress"))
 
+        self.no_matches.setText(t("library.no_matches"))
         self.hero_card.retranslate_ui()
         self.lbl_es_title.setText(t("library.empty.title"))
         self.lbl_es_desc.setText(t("library.empty.desc"))
@@ -1072,6 +1086,7 @@ class LibraryView(QWidget):
         self.hero_card.hide()
         self.empty_state.hide()
         self.sections_container.hide()
+        self.no_matches.hide()
         self.buffering_view.start()
 
         worker = MultiLibraryScanWorker(
@@ -1094,11 +1109,14 @@ class LibraryView(QWidget):
         if self.all_libs_item is not None:
             self.all_libs_item.set_count(len(self.settings.get_books_for_library("all")))
 
-    def _on_all_libs_scanned(self, *_):
+    def _on_all_libs_scanned(self, skipped=0):
+        self.active_worker = None
         self.buffering_view.stop()
         self.btn_scan.setEnabled(True)
         self._rebuild_libraries_sidebar()
         self._load_active_library_catalog()
+        if skipped:
+            self.lbl_view_subtitle.setText(t("library.skipped", count=skipped))
 
     def _update_folder_card_labels(self):
         active_id = self.settings.get_active_library_id()
@@ -1203,6 +1221,11 @@ class LibraryView(QWidget):
                         header_title=lib["name"],
                         folder_path=lib.get("folder_path", "")
                     )
+        elif mode == "format":
+            for fmt in ("pdf", "epub"):
+                books = [b for b in self.all_books if book_format(b["file_path"]) == fmt]
+                if books:
+                    self._build_section_block(books, header_title=fmt.upper())
         elif mode == "author":
             groups = {}
             for book in self.all_books:
@@ -1333,7 +1356,7 @@ class LibraryView(QWidget):
 
         target_meta = None
         for path in recent_paths:
-            if path in folder_paths:
+            if path in folder_paths and self.active_format in ("all", book_format(path)):
                 st = self.settings.get_book_state(path)
                 if self._reading_status(st, max(1, folder_paths[path]["total_pages"])) == "reading":
                     target_meta = folder_paths[path]
@@ -1357,6 +1380,12 @@ class LibraryView(QWidget):
         self.hero_card.set_book(target_meta, st, px, lib_name)
         self.hero_card.show()
 
+    def _set_format(self, key):
+        self.active_format = key
+        self.settings.set("library_format", key)
+        self._update_hero_card()
+        self._apply_filters()
+
     def _set_filter(self, key):
         self.current_filter = key
         self.lbl_view_title.setText(t(self.nav_key_to_i18n.get(key, "sidebar.all_books")))
@@ -1372,6 +1401,7 @@ class LibraryView(QWidget):
     def _apply_filters(self):
         query = search_key(self.search_input.text().strip())
         sort_by = self.sort_combo.currentData()
+        matches = {"pdf": set(), "epub": set()}
 
         for sec in self.sections:
             filtered = []
@@ -1399,6 +1429,11 @@ class LibraryView(QWidget):
                     card.hide()
                     continue
 
+                fmt = book_format(card.file_path)
+                matches[fmt].add(card.file_path)
+                if self.active_format not in ("all", fmt):
+                    card.hide()
+                    continue
                 filtered.append(card)
 
             if sort_by == "title":
@@ -1416,8 +1451,18 @@ class LibraryView(QWidget):
                 sec["header"].set_count(len(filtered))
             sec["block"].setVisible(len(filtered) > 0)
 
+        count = sum(len(paths) for paths in matches.values())
+        if query:
+            self.hero_card.hide()
+        elif self.hero_card.isHidden():
+            self._update_hero_card()
+        self.format_filter.set_labels({
+            "all": f"{t('library.format.all')} ({count})",
+            **{fmt: f"{fmt.upper()} ({len(paths)})" for fmt, paths in matches.items()},
+        })
         self._update_view_subtitle()
         self._relayout_grids()
+        self.no_matches.setVisible(bool(self.all_books) and not any(s["visible_cards"] for s in self.sections))
 
     def _relayout_grids(self):
         vp_w = self.scroll.viewport().width()

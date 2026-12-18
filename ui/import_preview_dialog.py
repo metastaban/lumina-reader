@@ -9,7 +9,7 @@ from PySide6.QtCore import Qt
 from ui.theme import ink, set_style, set_icon_label
 from config.i18n import t
 from config.archive_io import (
-    IMPORT_FIELDS,
+    IMPORT_FIELDS, MAPPING_FIELDS,
     guess_column_mapping,
     build_existing_book_index,
     transform_raw_rows,
@@ -128,6 +128,7 @@ class ImportPreviewDialog(QDialog):
         grid.setVerticalSpacing(8)
 
         field_labels = {
+            "format": t("archive.export.col.type"),
             "title": t("archive.dialog.field.title"),
             "author": t("archive.col.author"),
             "publisher": t("archive.col.publisher"),
@@ -138,7 +139,7 @@ class ImportPreviewDialog(QDialog):
             "finished_date": t("archive.col.finished_date"),
         }
 
-        for idx, field in enumerate(IMPORT_FIELDS):
+        for idx, field in enumerate(MAPPING_FIELDS):
             r = idx // 4
             c = idx % 4
             cell_box = QVBoxLayout()
@@ -388,7 +389,7 @@ class ImportPreviewDialog(QDialog):
                 "padding: 2px 8px; font-size: 11px; font-weight: 600;"
             )
         elif st == "update_dig":
-            lbl.setText(t("import.preview.state.update_dig"))
+            lbl.setText(t("import.preview.state.update_dig", fmt=row_data["target_record"]["format"].upper()))
             set_style(lbl,
                 "background-color: rgba(59, 130, 246, 0.15); color: #60A5FA; "
                 "border: 1px solid rgba(59, 130, 246, 0.30); border-radius: 6px; "
@@ -416,7 +417,7 @@ class ImportPreviewDialog(QDialog):
     @staticmethod
     def _target_label(target):
         kind = target["kind"]
-        type_label = t("archive.badge.pdf" if kind == "digital" else "archive.badge.physical")
+        type_label = target["format"].upper() if kind == "digital" else t("archive.badge.physical")
         identity = target["ref"] if kind == "digital" else " · ".join(
             part for part in (target.get("publisher", ""), target["ref"][-10:]) if part
         )
@@ -430,7 +431,8 @@ class ImportPreviewDialog(QDialog):
         combo.addItem(t("import.preview.choose_target"), None)
         for candidate in candidates:
             combo.addItem(self._target_label(candidate), (candidate["kind"], candidate["ref"]))
-        combo.addItem(t("import.preview.target_new"), "new")
+        if row.get("format") not in ("pdf", "epub"):
+            combo.addItem(t("import.preview.target_new"), "new")
         combo.setAccessibleName(t("import.preview.choose_target"))
         combo.setCurrentIndex(max(0, combo.findData(row.get("target_choice"))))
         combo.currentIndexChanged.connect(
@@ -532,7 +534,7 @@ class ImportPreviewDialog(QDialog):
         it_cur.setTextAlignment(Qt.AlignCenter)
         self.table.setItem(r_idx, self.COL_CUR_PAGE, it_cur)
 
-        # 7: Page count is fixed for changes to an existing PDF.
+        # 7: Page count is fixed for changes to an existing digital book.
         it_tot = QTableWidgetItem(str(r["total_pages"]))
         it_tot.setTextAlignment(Qt.AlignCenter)
         if r.get("target_type") == "digital":
