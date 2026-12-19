@@ -215,6 +215,7 @@ def _app_qss():
     QLabel#SidebarSectionLabel { font-weight: 700; font-size: 11px; color: @muted; }
     QFrame#SidebarNavItem { border-radius: 8px; border: 1px solid transparent; }
     QFrame#SidebarNavItem:hover, QFrame#SidebarNavItem:focus { border-color: @accent; }
+    QFrame#SidebarNavItem[dropTarget="true"] { border: 2px solid @accent; background: @accent_fill; }
     QFrame#SidebarSectionToggle { border: 1px solid transparent; border-radius: 5px; }
     QFrame#SidebarSectionToggle:focus { border-color: @accent; }
     QFrame#SidebarNavItem[active="true"] { background: @accent_fill; border-color: @border; }
@@ -224,7 +225,13 @@ def _app_qss():
         background: @surface; border: 1px solid @border; border-radius: 13px;
     }
     QFrame#HeroContinueCard { background: @accent_fill; }
-    QFrame#BookCard:hover { border-color: @accent; }
+    QFrame#BookCard:hover, QFrame#BookCard:focus { border-color: @accent; }
+    QFrame#BookCard[selected="true"] { background: @accent_fill; border: 2px solid @accent; }
+    QCheckBox#BookSelection { background: @raised; border: 1px solid @border; border-radius: 7px; padding-left: 5px; }
+    QCheckBox#BookSelection::indicator { width: 16px; height: 16px; }
+    QFrame#BulkBar { background: @accent_fill; border: 1px solid @border; border-radius: 9px; }
+    QLabel#LibraryDrop { background: @accent_fill; color: @accent; border: 2px dashed @accent;
+        border-radius: 12px; font-size: 17px; font-weight: 600; }
     QLabel#SettingsSectionTitle { color: @text; font-size: 17px; font-weight: 700; }
     QPushButton, QToolButton {
         background: @surface; border: 1px solid @border; border-radius: 7px;

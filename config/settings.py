@@ -8,7 +8,8 @@ import uuid
 from copy import deepcopy
 from datetime import datetime, date
 from config.formats import book_format
-from config.i18n import detect_system_language, Translator, SUPPORTED_LANGUAGES
+from config.text_search import search_key
+from config.i18n import detect_system_language, Translator, SUPPORTED_LANGUAGES, t
 
 if getattr(sys, "frozen", False):
     BUNDLE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(sys.executable)))
@@ -59,6 +60,8 @@ class SettingsManager:
 
         self.data = {
             "libraries": [],
+            "loose_books": [],
+            "collections": [],
             "active_library_id": "all",
             "recent_books": [],
             "favorites": [],
@@ -244,8 +247,15 @@ class SettingsManager:
     def get_libraries(self) -> list:
         return self.data.setdefault("libraries", [])
 
+    def library_sources(self):
+        """Only real folders belong to get_libraries() and can be rescanned."""
+        sources = list(self.get_libraries())
+        if self.data["loose_books"]:
+            sources.append({"id": "files", "name": t("library.files"), "books": self.data["loose_books"]})
+        return sources
+
     def get_library(self, lib_id: str):
-        for lib in self.get_libraries():
+        for lib in self.library_sources():
             if lib.get("id") == lib_id:
                 return lib
         return None
@@ -253,8 +263,7 @@ class SettingsManager:
     def get_active_library_id(self) -> str:
         active_id = self.data.get("active_library_id", "all")
         if active_id != "all" and not self.get_library(active_id):
-            libs = self.get_libraries()
-            active_id = libs[0]["id"] if libs else "all"
+            active_id = "all"
             self.data["active_library_id"] = active_id
         return active_id
 
@@ -288,10 +297,13 @@ class SettingsManager:
         lib = self.get_library(lib_id)
         if lib is not None:
             previous = {self._path_key(b["file_path"]): b for b in lib.get("books", []) if b.get("file_path")}
+            loose = {self._path_key(b["file_path"]): b["file_path"] for b in self.data["loose_books"]}
             scanned = set()
             for book in books_meta:
                 key = self._path_key(book["file_path"])
                 scanned.add(key)
+                if key in loose:
+                    book["file_path"] = loose[key]
                 if previous.get(key, {}).get("relinked"):
                     book["relinked"] = True
             # A missing drive or a move is not a request to forget the book.
@@ -299,6 +311,7 @@ class SettingsManager:
                 book for key, book in previous.items()
                 if key not in scanned and (book.get("relinked") or not os.path.isfile(book["file_path"]))
             ]
+            self._prune_collections()
             self.save()
 
     def update_library_subfolders(self, lib_id: str, include_subfolders: bool):
@@ -310,23 +323,120 @@ class SettingsManager:
     def remove_library(self, lib_id: str):
         self.data["libraries"] = [l for l in self.get_libraries() if l.get("id") != lib_id]
         if self.data.get("active_library_id") == lib_id:
-            libs = self.get_libraries()
-            self.data["active_library_id"] = libs[0]["id"] if libs else "all"
+            self.data["active_library_id"] = "all"
+        self._prune_collections()
         self.save()
 
     def get_books_for_library(self, lib_id: str) -> list:
         if lib_id == "all":
             seen = set()
             merged = []
-            for lib in self.get_libraries():
+            for lib in self.library_sources():
                 for book in lib.get("books", []):
                     fp = book.get("file_path")
-                    if fp and fp not in seen:
-                        seen.add(fp)
+                    key = self._path_key(fp) if fp else None
+                    if key and key not in seen:
+                        seen.add(key)
                         merged.append(book)
             return merged
         lib = self.get_library(lib_id)
         return list(lib.get("books", [])) if lib else []
+
+    def collection(self, collection_id):
+        return next((c for c in self.data["collections"] if c["id"] == collection_id), None)
+
+    def _prune_collections(self):
+        if not self.data["collections"]:
+            return
+        valid = {b["file_path"] for b in self.get_books_for_library("all")}
+        for collection in self.data["collections"]:
+            collection["paths"] = [path for path in collection["paths"] if path in valid]
+
+    def _catalog_change(self, change):
+        """Save a multi-record edit once, rolling back the whole edit on failure."""
+        original = self.data
+        self.data = deepcopy(original)
+        try:
+            change()
+            if self.save():
+                return True
+        except Exception:
+            self.data = original
+            raise
+        self.data = original
+        return False
+
+    def save_collection(self, name, *, collection_id=None, paths=()):
+        name = name.strip()
+        if not name or any(c["id"] != collection_id and search_key(c["name"]) == search_key(name)
+                           for c in self.data["collections"]):
+            raise ValueError("invalid collection name")
+        key = collection_id or f"collection_{uuid.uuid4().hex}"
+
+        def change():
+            if collection_id:
+                self.collection(key)["name"] = name
+            else:
+                self.data["collections"].append({"id": key, "name": name, "paths": list(dict.fromkeys(paths))})
+
+        return key if self._catalog_change(change) else None
+
+    def delete_collection(self, collection_id):
+        return self._catalog_change(lambda: self.data["collections"].remove(self.collection(collection_id)))
+
+    def add_file_books(self, books, collection_id=None):
+        """Index explicit files by reference; never link their containing folders."""
+        known = {self._path_key(b["file_path"]): b["file_path"] for b in self.get_books_for_library("all")}
+        added = []
+
+        def change():
+            collection = self.collection(collection_id)
+            members = set(collection["paths"]) if collection else set()
+            for book in books:
+                path = book["file_path"]
+                key = self._path_key(path)
+                if key not in known:
+                    self.data["loose_books"].append(book)
+                    known[key] = path
+                    added.append(path)
+                if collection and known[key] not in members:
+                    collection["paths"].append(known[key])
+                    members.add(known[key])
+            self.data["active_library_id"] = "all"
+            self.data["library_format"] = "all"
+
+        return len(added) if self._catalog_change(change) else None
+
+    def apply_book_action(self, action, paths, collection_id=None):
+        """Use catalog order, not widget order, and process each book only once."""
+        selected = set(paths)
+        books = {b["file_path"]: b for b in self.get_books_for_library("all")
+                 if b["file_path"] in selected}
+        if not books:
+            return False
+
+        def change():
+            if action in ("add", "detach"):
+                target = self.collection(collection_id)
+                if action == "add":
+                    target["paths"] = list(dict.fromkeys([*target["paths"], *books]))
+                else:
+                    target["paths"] = [p for p in target["paths"] if p not in books]
+            elif action == "favorite":
+                self.data["favorites"] = list(dict.fromkeys([*self.data["favorites"], *books]))
+            elif action == "unfavorite":
+                self.data["favorites"] = [p for p in self.data["favorites"] if p not in books]
+            elif action == "remove":
+                self._remove_books(set(books))
+            elif action in ("finish", "reset"):
+                for path, book in books.items():
+                    if action == "finish":
+                        self.mark_book_completed(path, book["total_pages"], autosave=False)
+                    else:
+                        self.reset_book_progress(path, autosave=False)
+            else:
+                raise ValueError(action)
+        return self._catalog_change(change)
 
     # --- Favorites and digital book state ---
     @staticmethod
@@ -338,7 +448,7 @@ class SettingsManager:
         if book_format(old_path) != book_format(new_path):
             return "format"
         old_key, new_key = self._path_key(old_path), self._path_key(new_path)
-        catalogs = [book for lib in self.get_libraries() for book in lib.get("books", [])]
+        catalogs = [book for lib in self.library_sources() for book in lib.get("books", [])]
         user_paths = (
             list(self.data.get("books", {})) + list(self.data.get("annotations", {}))
             + self.data.get("favorites", []) + self.data.get("recent_books", [])
@@ -354,17 +464,21 @@ class SettingsManager:
         self.data = deepcopy(original_data)
         committed = False
         try:
-            for library in self.get_libraries():
+            for library in self.library_sources():
                 books = library.get("books", [])
                 source = next((book for book in books if book.get("file_path") == old_path), None)
                 if source is not None:
-                    library["books"] = [
+                    library["books"][:] = [
                         book for book in books
                         if book is source or (book.get("file_path")
                             and self._path_key(book["file_path"]) not in (old_key, new_key))
                     ]
                     source.update(file_path=new_path, file_name=os.path.basename(new_path),
                                   format=book_format(new_path), total_pages=total_pages, relinked=True)
+            for collection in self.data["collections"]:
+                collection["paths"] = list(dict.fromkeys(
+                    new_path if p == old_path else p for p in collection["paths"]
+                ))
             for key in ("books", "annotations"):
                 entries = self.data.get(key, {})
                 if old_path in entries:
@@ -397,13 +511,20 @@ class SettingsManager:
         return state
 
     def remove_book(self, file_path):
-        for lib in self.get_libraries():
-            lib["books"] = [b for b in lib.get("books", []) if b.get("file_path") != file_path]
-        self.data["recent_books"] = [p for p in self.data.get("recent_books", []) if p != file_path]
-        self.data["favorites"] = [p for p in self.data.get("favorites", []) if p != file_path]
-        self.data.get("books", {}).pop(file_path, None)
-        self.data.get("annotations", {}).pop(file_path, None)
+        self._remove_books({file_path})
         self.save()
+
+    def _remove_books(self, paths):
+        for lib in self.library_sources():
+            lib.setdefault("books", [])[:] = [b for b in lib.get("books", []) if b.get("file_path") not in paths]
+        for collection in self.data["collections"]:
+            collection["paths"] = [p for p in collection["paths"] if p not in paths]
+        for key in ("recent_books", "favorites"):
+            self.data[key] = [p for p in self.data[key] if p not in paths]
+        for path in paths:
+            self.data["books"].pop(path, None)
+            self.data["annotations"].pop(path, None)
+        self.get_active_library_id()
 
     def get_book_state(self, file_path):
         default_state = {
@@ -452,7 +573,7 @@ class SettingsManager:
         self.data["recent_books"] = recent[:40]
         return self.save()
 
-    def mark_book_completed(self, file_path: str, total_pages: int):
+    def mark_book_completed(self, file_path: str, total_pages: int, *, autosave=True):
         total = max(1, int(total_pages))
         state = self.get_book_state(file_path)
         prev_page = int(state.get("page", 0))
@@ -464,13 +585,13 @@ class SettingsManager:
         if not state.get("finished_date"):
             state["finished_date"] = self.today_display_str()
         self.data.setdefault("books", {})[file_path] = state
-        self.save()
-
         diff = max(0, (total - 1) - prev_page)
         if diff > 0:
-            self.log_reading_activity(file_path, "digital", pages_read=diff, seconds=0, autosave=True)
+            self.log_reading_activity(file_path, "digital", pages_read=diff, seconds=0, autosave=False)
+        if autosave:
+            self.save()
 
-    def reset_book_progress(self, file_path: str):
+    def reset_book_progress(self, file_path: str, *, autosave=True):
         state = self.get_book_state(file_path)
         state["page"] = 0
         state.pop("epub_anchor", None)
@@ -479,7 +600,8 @@ class SettingsManager:
         state["status_override"] = ""
         self.data.setdefault("books", {})[file_path] = state
         self.data["recent_books"] = [p for p in self.data.get("recent_books", []) if p != file_path]
-        self.save()
+        if autosave:
+            self.save()
 
     def update_digital_book_archive_meta(
         self,
@@ -533,7 +655,7 @@ class SettingsManager:
             self.ensure_reading_list(reading_list.strip(), autosave=False)
 
         # Update the title and author in each library catalog.
-        for lib in self.get_libraries():
+        for lib in self.library_sources():
             for b in lib.get("books", []):
                 if b.get("file_path") == file_path:
                     if title.strip():

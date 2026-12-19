@@ -53,16 +53,19 @@ class MultiLibraryScanWorker(QRunnable):
 
             lib_id = lib["id"]
             lib_name = lib["name"]
-            folder_path = lib["folder_path"]
+            folder_path = lib.get("folder_path", "")
             include_subfolders = lib.get("include_subfolders", False)
 
             self.signals.library_started.emit(lib_idx, lib_total, lib_name)
 
             try:
-                if not os.path.isdir(folder_path):
+                if "paths" in lib:
+                    book_paths = lib["paths"]
+                elif os.path.isdir(folder_path):
+                    book_paths = self._collect_book_paths(folder_path, include_subfolders)
+                else:
                     skipped += 1
                     continue
-                book_paths = self._collect_book_paths(folder_path, include_subfolders)
             except OSError:
                 skipped += 1
                 continue

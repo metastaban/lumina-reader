@@ -2,7 +2,7 @@ import os
 import sys
 import subprocess
 from PySide6.QtWidgets import (
-    QCheckBox,
+    QCheckBox, QSizePolicy,
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFileDialog,
     QScrollArea, QGridLayout, QFrame, QLineEdit, QProgressBar,
     QMessageBox, QMenu
@@ -13,6 +13,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtCore import Qt, Signal, QThreadPool, QEvent, QTimer, QRectF, QPointF, QUrl
 from ui.book_card import BookCard
+from ui.library_actions import LibraryActions
 from ui.archive_view import ArchiveBookDialog
 from ui.components import (
     load_svg_icon, BufferingView, load_brand_pixmap,
@@ -105,6 +106,9 @@ class SidebarNavItem(QFrame):
         self.lbl_icon.setAlignment(Qt.AlignCenter)
 
         self.lbl_text = QLabel(title)
+        self.lbl_text.setTextFormat(Qt.PlainText)
+        self.lbl_text.setMinimumWidth(0)
+        self.lbl_text.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.lbl_text.setObjectName("NavItemText")
         self.lbl_text.setToolTip(title)
 
@@ -116,6 +120,11 @@ class SidebarNavItem(QFrame):
         layout.addWidget(self.lbl_text, 1)
         layout.addWidget(self.lbl_badge)
         self._refresh_visuals()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        label = self.lbl_text
+        label.setText(label.fontMetrics().elidedText(label.toolTip(), Qt.ElideRight, label.width()))
 
     def set_title(self, title: str):
         self.lbl_text.setText(title)
@@ -153,6 +162,38 @@ class SidebarNavItem(QFrame):
     def contextMenuEvent(self, event):
         if self.allow_context:
             self.context_requested.emit(self.key, event.globalPos())
+
+
+class CollectionItem(SidebarNavItem):
+    book_dropped = Signal(str, str)
+
+    def __init__(self, key, title):
+        super().__init__(key, title, "layers", allow_context=True)
+        self.setAcceptDrops(True)
+
+    def dragEnterEvent(self, event):
+        source = event.source()
+        if (isinstance(source, BookCard) and source.window() == self.window()
+                and event.mimeData().hasFormat(BookCard.DRAG_TYPE)):
+            self.setProperty("dropTarget", True)
+            self.style().polish(self)
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def _clear_drop(self):
+        self.setProperty("dropTarget", False)
+        self.style().polish(self)
+        self.update()
+
+    def dragLeaveEvent(self, event):
+        self._clear_drop()
+        event.accept()
+
+    def dropEvent(self, event):
+        self._clear_drop()
+        event.acceptProposedAction()
+        self.book_dropped.emit(self.key, event.source().file_path)
 
 
 class LibrarySectionHeader(QFrame):
@@ -513,7 +554,7 @@ class SpotlightContinueCard(QWidget):
         painter.end()
 
 
-class LibraryView(QWidget):
+class LibraryView(LibraryActions, QWidget):
     book_selected = Signal(str)
     open_archive_requested = Signal()
     open_stats_requested = Signal()
@@ -533,6 +574,11 @@ class LibraryView(QWidget):
         self.cards = []
         self.sections = []
         self.current_filter = "all"
+        self.collection_items = {}
+        self.selected_paths = set()
+        self.selection_anchor = None
+        self.list_mode = self.settings.get("library_view", "grid") == "list"
+        self.setAcceptDrops(True)
         self.lib_nav_items = {}
         self.all_libs_item = None
 
@@ -549,8 +595,18 @@ class LibraryView(QWidget):
         sidebar = QFrame()
         sidebar.setObjectName("LibrarySidebar")
         sidebar.setFixedWidth(230)
-        sb_layout = QVBoxLayout(sidebar)
-        sb_layout.setContentsMargins(14, 18, 14, 14)
+        side_layout = QVBoxLayout(sidebar)
+        side_layout.setContentsMargins(0, 0, 0, 0)
+        side_scroll = QScrollArea()
+        side_scroll.setWidgetResizable(True)
+        side_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        side_inner = QWidget()
+        side_scroll.setWidget(side_inner)
+        side_inner.setAutoFillBackground(False)
+        side_scroll.viewport().setAutoFillBackground(False)
+        side_layout.addWidget(side_scroll, 1)
+        sb_layout = QVBoxLayout(side_inner)
+        sb_layout.setContentsMargins(12, 16, 12, 8)
         sb_layout.setSpacing(6)
 
         lib_hdr_row = QHBoxLayout()
@@ -584,12 +640,14 @@ class LibraryView(QWidget):
         lib_hdr_row.addWidget(self.btn_add_lib)
 
         self.libs_body = QWidget()
+        self.libs_body.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         set_style(self.libs_body, "background: transparent;")
         lb_layout = QVBoxLayout(self.libs_body)
         lb_layout.setContentsMargins(0, 2, 0, 0)
         lb_layout.setSpacing(4)
 
         self.lib_search_input = QLineEdit()
+        self.lib_search_input.setAcceptDrops(False)
         self.lib_search_input.setPlaceholderText(t("sidebar.lib_search_placeholder"))
         self.lib_search_input.setClearButtonEnabled(True)
         self.lib_search_input.setObjectName("LibMiniSearch")
@@ -602,22 +660,11 @@ class LibraryView(QWidget):
         self.all_libs_slot.setSpacing(0)
         lb_layout.addLayout(self.all_libs_slot)
 
-        self.libs_scroll = QScrollArea()
-        self.libs_scroll.setWidgetResizable(True)
-        self.libs_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.libs_scroll.setObjectName("LibraryListScroll")
-        self.libs_scroll.setMinimumHeight(40)
-        self.libs_scroll.setMaximumHeight(225)
-
-        libs_scroll_inner = QWidget()
-        set_style(libs_scroll_inner, "background: transparent;")
-        self.libs_container = QVBoxLayout(libs_scroll_inner)
+        self.libs_container = QVBoxLayout()
         self.libs_container.setContentsMargins(0, 0, 4, 0)
         self.libs_container.setSpacing(3)
         self.libs_container.setAlignment(Qt.AlignTop)
-        self.libs_scroll.setWidget(libs_scroll_inner)
-
-        lb_layout.addWidget(self.libs_scroll)
+        lb_layout.addLayout(self.libs_container)
 
         divider2 = QFrame()
         divider2.setObjectName("SidebarDivider")
@@ -656,7 +703,7 @@ class LibraryView(QWidget):
         self.nav_items_map["all"].set_active(True)
 
         # --- Active library card ---
-        folder_card = QFrame()
+        folder_card = self.folder_card = QFrame()
         folder_card.setObjectName("SidebarFolderCard")
         fc_layout = QVBoxLayout(folder_card)
         fc_layout.setContentsMargins(12, 11, 12, 11)
@@ -701,16 +748,36 @@ class LibraryView(QWidget):
         sb_layout.addSpacing(6)
         sb_layout.addWidget(self.collections_header)
         sb_layout.addWidget(self.collections_body)
+        sb_layout.addSpacing(6)
+        collection_row = QHBoxLayout()
+        self.manual_header = CollapsibleSectionHeader(t("collection.heading"))
+        self.btn_new_collection = QPushButton()
+        self.btn_new_collection.setIcon(load_svg_icon("plus", "#60A5FA"))
+        self.btn_new_collection.setFixedSize(30, 28)
+        self.btn_new_collection.setObjectName("IconToolBtn")
+        self.btn_new_collection.setCursor(Qt.PointingHandCursor)
+        self.btn_new_collection.clicked.connect(lambda: self._edit_collection())
+        collection_row.addWidget(self.manual_header, 1)
+        collection_row.addWidget(self.btn_new_collection)
+        sb_layout.addLayout(collection_row)
+        self.manual_body = QWidget()
+        self.manual_layout = QVBoxLayout(self.manual_body)
+        self.manual_layout.setContentsMargins(0, 0, 0, 0)
+        self.manual_layout.setSpacing(3)
+        self.manual_header.toggled.connect(self.manual_body.setVisible)
+        sb_layout.addWidget(self.manual_body)
         sb_layout.addStretch()
-        sb_layout.addWidget(folder_card)
-        sb_layout.addSpacing(4)
+        footer = QHBoxLayout()
+        footer.setContentsMargins(12, 0, 12, 12)
+        footer.addWidget(folder_card)
+        side_layout.addLayout(footer)
 
         # --- Main content ---
         content = QWidget()
         content.setObjectName("LibraryContent")
         c_layout = QVBoxLayout(content)
         c_layout.setContentsMargins(34, 24, 34, 0)
-        c_layout.setSpacing(20)
+        c_layout.setSpacing(14)
 
         top_bar = QHBoxLayout()
         top_bar.setSpacing(10)
@@ -719,12 +786,16 @@ class LibraryView(QWidget):
         title_col.setSpacing(2)
         self.lbl_view_title = QLabel(t("sidebar.all_books"))
         self.lbl_view_title.setObjectName("EditorialTitle")
+        self.lbl_view_title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.lbl_view_title.setTextFormat(Qt.PlainText)
         self.lbl_view_subtitle = QLabel("")
         self.lbl_view_subtitle.setObjectName("PageDescription")
+        self.lbl_view_subtitle.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         title_col.addWidget(self.lbl_view_title)
         title_col.addWidget(self.lbl_view_subtitle)
 
         self.search_input = QLineEdit()
+        self.search_input.setAcceptDrops(False)
         self.search_input.setPlaceholderText(t("library.search_placeholder"))
         self.search_input.setMinimumWidth(160)
         self.search_input.setMaximumWidth(300)
@@ -764,7 +835,7 @@ class LibraryView(QWidget):
         view_options.addWidget(self.hide_completed)
         view_options.addStretch()
 
-        c_layout.addLayout(title_col)
+        self._build_library_actions(c_layout, title_col)
         top_bar.addWidget(self.search_input, 1, Qt.AlignVCenter)
         top_bar.addStretch()
 
@@ -807,6 +878,7 @@ class LibraryView(QWidget):
         set_style(self.lbl_es_title, "font-size: 18px; font-weight: 700; color: #F1F5F9;")
         self.lbl_es_desc = QLabel(t("library.empty.desc"))
         self.lbl_es_desc.setAlignment(Qt.AlignCenter)
+        self.lbl_es_desc.setWordWrap(True)
         set_style(self.lbl_es_desc, "font-size: 13px; color: #64748B;")
         self.btn_es = QPushButton(f" {t('library.empty.btn')}")
         self.btn_es.setIcon(load_svg_icon("folder-plus", "#FFFFFF", 16))
@@ -831,6 +903,7 @@ class LibraryView(QWidget):
         inner_layout.addWidget(self.empty_state)
         self.no_matches = QLabel(t("library.no_matches"))
         self.no_matches.setObjectName("PageDescription")
+        self.no_matches.setWordWrap(True)
         self.no_matches.setAlignment(Qt.AlignCenter)
         self.no_matches.hide()
         inner_layout.addWidget(self.no_matches)
@@ -840,7 +913,13 @@ class LibraryView(QWidget):
         self.scroll.setWidget(scroll_inner)
         c_layout.addLayout(top_bar)
         c_layout.addLayout(view_options)
+        c_layout.addWidget(self.bulk_bar)
         c_layout.addWidget(self.scroll)
+        self.drop_hint = QLabel(t("library.drop"), self)
+        self.drop_hint.setObjectName("LibraryDrop")
+        self.drop_hint.setAlignment(Qt.AlignCenter)
+        self.drop_hint.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.drop_hint.hide()
 
         root.addWidget(sidebar)
         root.addWidget(content, 1)
@@ -885,6 +964,8 @@ class LibraryView(QWidget):
         self.libs_body.setVisible(expanded)
 
     def retranslate_ui(self):
+        self._translate_library_actions()
+        self.drop_hint.setText(t("library.drop"))
         self.libs_header.set_title(t("sidebar.library_section"))
         self.btn_add_lib.setText(f" {t('sidebar.add')}")
         self.btn_add_lib.setToolTip(t("sidebar.add_tooltip"))
@@ -919,11 +1000,12 @@ class LibraryView(QWidget):
         self._update_hero_card()
         self._filter_sidebar_libraries(self.lib_search_input.text())
         self.hide_completed.setText(t("library.hide_completed"))
-        self._load_active_library_catalog()
+        self.reload_all_from_settings()
 
     def eventFilter(self, watched, event):
         if watched == self.scroll.viewport() and event.type() == QEvent.Resize:
             self._relayout_grids()
+            self._update_title()
         return super().eventFilter(watched, event)
 
     def showEvent(self, event):
@@ -935,7 +1017,30 @@ class LibraryView(QWidget):
         self._load_active_library_catalog()
 
     # --- Library sidebar management ---
+    def _rebuild_collections(self):
+        while self.manual_layout.count():
+            widget = self.manual_layout.takeAt(0).widget()
+            widget.hide()
+            widget.deleteLater()
+        self.collection_items.clear()
+        for collection in self.settings.get("collections"):
+            key = collection["id"]
+            item = CollectionItem(key, collection["name"])
+            item.book_dropped.connect(self._drop_books_on_collection)
+            item.set_count(len(collection["paths"]))
+            item.set_active(key == self.current_filter)
+            item.clicked.connect(self._set_filter)
+            item.context_requested.connect(self._collection_options)
+            self.collection_items[key] = item
+            self.manual_layout.addWidget(item)
+        if not self.collection_items:
+            button = QPushButton(t("collection.new"))
+            button.setCursor(Qt.PointingHandCursor)
+            button.clicked.connect(lambda: self._edit_collection())
+            self.manual_layout.addWidget(button)
+
     def _rebuild_libraries_sidebar(self):
+        self._rebuild_collections()
         while self.all_libs_slot.count():
             item = self.all_libs_slot.takeAt(0)
             if item.widget():
@@ -948,7 +1053,7 @@ class LibraryView(QWidget):
                 item.widget().deleteLater()
         self.lib_nav_items.clear()
 
-        libs = self.settings.get_libraries()
+        libs = self.settings.library_sources()
         active_id = self.settings.get_active_library_id()
 
         self.lib_search_input.setVisible(len(libs) >= 6)
@@ -964,7 +1069,8 @@ class LibraryView(QWidget):
 
         for lib in libs:
             lid = lib["id"]
-            item = SidebarNavItem(lid, lib["name"], "folder", allow_context=True)
+            item = SidebarNavItem(lid, lib["name"], "book-open" if lid == "files" else "folder",
+                                  allow_context=lid != "files")
             item.set_count(len(lib.get("books", [])))
             item.set_active(active_id == lid)
             item.clicked.connect(self._select_library)
@@ -972,11 +1078,8 @@ class LibraryView(QWidget):
             self.libs_container.addWidget(item)
             self.lib_nav_items[lid] = item
 
-        self.libs_scroll.setVisible(len(libs) > 0)
-        if libs:
-            ideal_h = min(225, max(38, len(libs) * 38))
-            self.libs_scroll.setFixedHeight(ideal_h)
-
+        if len(libs) < 6:
+            self.lib_search_input.clear()
         self._filter_sidebar_libraries(self.lib_search_input.text())
 
     def _filter_sidebar_libraries(self, query_text: str):
@@ -987,6 +1090,9 @@ class LibraryView(QWidget):
             item.setVisible(not q or q in name)
 
     def _select_library(self, lib_id: str):
+        self._end_selection()
+        if self.settings.collection(self.current_filter):
+            self.current_filter = "all"
         self.settings.set_active_library(lib_id)
         if self.all_libs_item is not None:
             self.all_libs_item.set_active(lib_id == "all")
@@ -1026,8 +1132,8 @@ class LibraryView(QWidget):
             self._rebuild_libraries_sidebar()
             self._load_active_library_catalog()
 
-    def add_new_library(self):
-        folder = QFileDialog.getExistingDirectory(self, t("library.select_folder_dialog"))
+    def add_new_library(self, checked=False, *, folder=None):
+        folder = folder or QFileDialog.getExistingDirectory(self, t("library.select_folder_dialog"))
         if not folder:
             return
         dlg = AddLibraryDialog(folder, self)
@@ -1035,16 +1141,18 @@ class LibraryView(QWidget):
             to_add = dlg.get_libraries_to_add()
             if not to_add:
                 return
+            self.current_filter = "all"
+            self._end_selection()
             added_libs = self.settings.add_libraries_batch(to_add, active_lib_id="all")
             self._rebuild_libraries_sidebar()
             self.scan_libraries(added_libs)
 
     def manual_scan(self):
         active_id = self.settings.get_active_library_id()
-        libs = self.settings.get_libraries()
-        if not libs:
-            self.add_new_library()
+        if active_id == "files" or not self.settings.get_libraries():
+            self._choose_files()
             return
+        libs = self.settings.get_libraries()
         if active_id == "all":
             self.scan_libraries(libs)
         else:
@@ -1064,18 +1172,26 @@ class LibraryView(QWidget):
             if item.widget():
                 item.widget().deleteLater()
 
-    def scan_libraries(self, target_libs: list):
-        if not target_libs:
+    def scan_libraries(self, target_libs: list, *, collection_id=None):
+        if not target_libs or self.active_worker:
             return
 
-        if self.active_worker:
-            self.active_worker.cancel()
-
+        self._end_selection()
         self._clear_sections()
+        self._import_summary = None
+        self._import_target = collection_id or self.current_filter
+        self.view_switch.setEnabled(False)
+        self.btn_add_file.setEnabled(False)
+        self.btn_add_lib.setEnabled(False)
+        self.btn_select.setEnabled(False)
+        self.btn_new_collection.setEnabled(False)
+        self.libs_body.setEnabled(False)
+        self.group_combo.setEnabled(False)
+        self.manual_body.setEnabled(False)
 
         if len(target_libs) == 1:
             self.lbl_folder_name.setText(target_libs[0]["name"])
-            self.lbl_folder_name.setToolTip(target_libs[0]["folder_path"])
+            self.lbl_folder_name.setToolTip(target_libs[0].get("folder_path", t("library.files")))
         else:
             self.lbl_folder_name.setText(t("sidebar.all_libraries"))
             self.lbl_folder_name.setToolTip(t("sidebar.folders_linked", count=len(target_libs)))
@@ -1103,6 +1219,18 @@ class LibraryView(QWidget):
         self.thread_pool.start(worker)
 
     def _on_single_lib_scanned(self, lib_id: str, books_meta: list):
+        if lib_id == "files":
+            if books_meta:
+                target = self.settings.collection(self._import_target)
+                added = self.settings.add_file_books(books_meta, target["id"] if target else None)
+                if added is not None:
+                    self._import_summary = (added, len(books_meta) - added)
+                    self.current_filter = target["id"] if target else "all"
+                    self.search_input.clear()
+                    self.format_filter.set_value("all")
+                    self.active_format = "all"
+
+            return
         self.settings.update_library_books(lib_id, books_meta)
         if lib_id in self.lib_nav_items:
             self.lib_nav_items[lib_id].set_count(len(books_meta))
@@ -1113,20 +1241,35 @@ class LibraryView(QWidget):
         self.active_worker = None
         self.buffering_view.stop()
         self.btn_scan.setEnabled(True)
+        self.btn_new_collection.setEnabled(True)
+        self.libs_body.setEnabled(True)
+        self.group_combo.setEnabled(True)
+        self.manual_body.setEnabled(True)
+        self.view_switch.setEnabled(True)
+        self.btn_add_file.setEnabled(True)
+        self.btn_add_lib.setEnabled(True)
         self._rebuild_libraries_sidebar()
         self._load_active_library_catalog()
-        if skipped:
+        if self._import_summary is not None:
+            added, existing = self._import_summary
+            self.lbl_view_subtitle.setText(t("library.added", added=added, existing=existing, skipped=skipped))
+        elif skipped:
             self.lbl_view_subtitle.setText(t("library.skipped", count=skipped))
 
     def _update_folder_card_labels(self):
         active_id = self.settings.get_active_library_id()
-        libs = self.settings.get_libraries()
+        libs = self.settings.library_sources()
         count = len(self.all_books)
         self.lbl_book_count.setText(t("sidebar.books_indexed", count=count))
 
-        if active_id == "all":
+        self.folder_card.setVisible(bool(self.settings.get_libraries()))
+        self.btn_scan.setVisible(active_id != "files")
+        if active_id == "files" or not self.settings.get_libraries():
+            self.lbl_folder_name.setText(t("library.files") if libs else t("sidebar.no_library"))
+            self.lbl_folder_name.setToolTip(t("library.drop"))
+        elif active_id == "all":
             self.lbl_folder_name.setText(t("sidebar.all_libraries") if libs else t("sidebar.no_library"))
-            self.lbl_folder_name.setToolTip(t("sidebar.folders_linked", count=len(libs)))
+            self.lbl_folder_name.setToolTip(t("sidebar.folders_linked", count=len(self.settings.get_libraries())))
             self.btn_scan.setText(t("sidebar.scan_all_short"))
             self.btn_scan.setToolTip(t("sidebar.scan_all_libraries"))
         else:
@@ -1140,7 +1283,7 @@ class LibraryView(QWidget):
 
     def _update_view_subtitle(self):
         active_id = self.settings.get_active_library_id()
-        libs = self.settings.get_libraries()
+        libs = self.settings.library_sources()
         if not libs:
             self.lbl_view_subtitle.setText("")
             return
@@ -1160,7 +1303,9 @@ class LibraryView(QWidget):
         state = self.settings.get_book_state(file_path)
         is_fav = self.settings.is_favorite(file_path)
 
-        card = BookCard(meta, pixmap, state, is_fav)
+        card = BookCard(meta, pixmap, state, is_fav, list_mode=self.list_mode)
+        card.selection_requested.connect(self._select_path)
+        card.collections_requested.connect(self._card_collections)
         card.setParent(parent_widget)
         card.hide()
         card.clicked.connect(self._on_book_clicked)
@@ -1189,8 +1334,8 @@ class LibraryView(QWidget):
         set_style(grid_host, "background: transparent;")
         grid = QGridLayout(grid_host)
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(20)
-        grid.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        grid.setSpacing(7 if self.list_mode else 20)
+        grid.setAlignment(Qt.AlignTop if self.list_mode else Qt.AlignTop | Qt.AlignLeft)
         b_layout.addWidget(grid_host)
 
         sec_cards = [self._create_card_widget(meta, grid_host) for meta in books_meta]
@@ -1206,15 +1351,19 @@ class LibraryView(QWidget):
 
     def _load_active_library_catalog(self):
         self._clear_sections()
+        self._sync_active_filter()
 
         active_id = self.settings.get_active_library_id()
-        libs = self.settings.get_libraries()
+        libs = self.settings.library_sources()
         self.all_books = self.settings.get_books_for_library(active_id)
 
         mode = self._sync_grouping(active_id == "all" and len(libs) > 1)
         if mode == "library":
+            # A loose file may later be discovered in a linked folder.
+            remaining = {b["file_path"] for b in self.all_books}
             for lib in libs:
-                lib_books = lib.get("books", [])
+                lib_books = [b for b in lib.get("books", []) if b["file_path"] in remaining]
+                remaining.difference_update(b["file_path"] for b in lib_books)
                 if lib_books:
                     self._build_section_block(
                         lib_books,
@@ -1362,7 +1511,8 @@ class LibraryView(QWidget):
                     target_meta = folder_paths[path]
                     break
 
-        if not target_meta or self.current_filter != "all" or self.buffering_view.isVisible():
+        if (not target_meta or self.current_filter != "all" or self.buffering_view.isVisible()
+                or self.btn_select.isChecked() or self.list_mode):
             self.hero_card.hide()
             return
 
@@ -1387,10 +1537,13 @@ class LibraryView(QWidget):
         self._apply_filters()
 
     def _set_filter(self, key):
+        self._end_selection()
         self.current_filter = key
-        self.lbl_view_title.setText(t(self.nav_key_to_i18n.get(key, "sidebar.all_books")))
-        for k, item in self.nav_items_map.items():
-            item.set_active(k == key)
+        if self.settings.collection(key) and self.settings.get_active_library_id() != "all":
+            self.settings.set_active_library("all")
+            self.reload_all_from_settings()
+            return
+        self._sync_active_filter()
         self._update_hero_card()
         self._apply_filters()
 
@@ -1402,6 +1555,8 @@ class LibraryView(QWidget):
         query = search_key(self.search_input.text().strip())
         sort_by = self.sort_combo.currentData()
         matches = {"pdf": set(), "epub": set()}
+        collection = self.settings.collection(self.current_filter)
+        members = set(collection["paths"]) if collection else None
 
         for sec in self.sections:
             filtered = []
@@ -1411,6 +1566,9 @@ class LibraryView(QWidget):
                 total = max(1, meta["total_pages"])
                 status = self._reading_status(st, total)
 
+                if members is not None and card.file_path not in members:
+                    card.hide()
+                    continue
                 if status == "finished" and self.hide_completed.isChecked() and self.current_filter != "finished":
                     card.hide()
                     continue
@@ -1462,7 +1620,9 @@ class LibraryView(QWidget):
         })
         self._update_view_subtitle()
         self._relayout_grids()
+        self.no_matches.setText(t("collection.empty" if collection and not members else "library.no_matches"))
         self.no_matches.setVisible(bool(self.all_books) and not any(s["visible_cards"] for s in self.sections))
+        self._sync_selection()
 
     def _relayout_grids(self):
         vp_w = self.scroll.viewport().width()
@@ -1478,7 +1638,7 @@ class LibraryView(QWidget):
             if spacing < 0:
                 spacing = 20
             cell_w = BookCard.CARD_W + spacing
-            cols = max(1, (vp_w + spacing) // cell_w)
+            cols = 1 if self.list_mode else max(1, (vp_w + spacing) // cell_w)
 
             for idx, card in enumerate(sec["visible_cards"]):
                 row, col = divmod(idx, cols)
@@ -1488,6 +1648,7 @@ class LibraryView(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._relayout_grids()
+        self._update_title()
 
     def _on_card_edit_metadata(self, file_path: str):
         meta = next((b for b in self.all_books if b.get("file_path") == file_path), None)

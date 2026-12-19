@@ -220,6 +220,9 @@ class LuminaApp(QMainWindow):
             self.reader_view.open_book_search()
 
     def _handle_escape(self):
+        if self.stack.currentWidget() == self.library_view and self.library_view.btn_select.isChecked():
+            self.library_view.btn_select.setChecked(False)
+            return
         if self.stack.currentWidget() == self.reader_view:
             if self.reader_view.close_book_search_if_open():
                 return

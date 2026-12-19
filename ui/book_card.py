@@ -3,17 +3,17 @@ import re
 import time
 from PySide6.QtWidgets import (
     QFrame, QVBoxLayout, QHBoxLayout, QLabel,
-    QPushButton, QMenu, QWidget
+    QPushButton, QMenu, QWidget, QCheckBox, QSizePolicy, QProgressBar, QApplication
 )
 from PySide6.QtGui import (
-    QColor, QCursor, QPixmap, QPainter, QPainterPath,
+    QColor, QCursor, QPixmap, QPainter, QPainterPath, QDrag,
     QLinearGradient, QPen, QFont, QFontMetrics
 )
-from PySide6.QtCore import Qt, Signal, QRectF
+from PySide6.QtCore import Qt, Signal, QRectF, QMimeData
 from ui.components import load_svg_icon
 from ui.theme import font_family, set_style
 from config.formats import book_format
-from config.i18n import t, Translator
+from config.i18n import t
 
 
 class CoverArtwork(QWidget):
@@ -141,6 +141,8 @@ class CoverArtwork(QWidget):
 
 class BookCard(QFrame):
     clicked = Signal(str)
+    selection_requested = Signal(str, object)
+    collections_requested = Signal(str, object)
     edit_metadata_requested = Signal(str)
     favorite_toggled = Signal(str)
     mark_completed_requested = Signal(str)
@@ -148,13 +150,17 @@ class BookCard(QFrame):
     reveal_requested = Signal(str)
     remove_requested = Signal(str)
 
+    DRAG_TYPE = "application/x-lumina-book"
     CARD_W = 196
     CARD_H = 354
     INNER_W = 172
     NEW_BOOK_MAX_AGE_SECONDS = 14 * 24 * 3600  # Books added in the last 14 days are new.
 
-    def __init__(self, meta: dict, cover_pixmap: QPixmap, book_state: dict, is_favorite: bool = False):
+    def __init__(self, meta: dict, cover_pixmap: QPixmap, book_state: dict, is_favorite: bool = False, *, list_mode=False):
         super().__init__()
+        self.list_mode = list_mode
+        self.selecting = False
+        self._drag_start = None
         self.meta = meta
         self.file_path = meta["file_path"]
         self.book_state = book_state
@@ -165,10 +171,34 @@ class BookCard(QFrame):
         self._file_added_ts = self._detect_file_added_timestamp(self.file_path)
 
         self.setObjectName("BookCard")
-        self.setFixedSize(self.CARD_W, self.CARD_H)
+        if self.list_mode:
+            self.setFixedHeight(78)
+            self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        else:
+            self.setFixedSize(self.CARD_W, self.CARD_H)
         self.setCursor(QCursor(Qt.PointingHandCursor))
         self.setContextMenuPolicy(Qt.DefaultContextMenu)
-        self._build_ui(cover_pixmap)
+        self.setAccessibleName(self.display_title)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.btn_fav = QPushButton(self)
+        self.btn_fav.setFixedSize(28, 28)
+        self.btn_fav.setCursor(Qt.PointingHandCursor)
+        self.btn_fav.setContextMenuPolicy(Qt.NoContextMenu)
+        self.btn_fav.clicked.connect(lambda: self.favorite_toggled.emit(self.file_path))
+        self.check = QCheckBox(self)
+        self.check.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.check.setFocusPolicy(Qt.NoFocus)
+        self.check.setFixedSize(28, 28)
+        self.check.setObjectName("BookSelection")
+        self.check.hide()
+        if self.list_mode:
+            self._build_row(cover_pixmap)
+        else:
+            self._build_ui(cover_pixmap)
+            self.btn_fav.move(self.CARD_W - 48, 20)
+            self.check.move(self.CARD_W - 48, 20)
+            self.check.raise_()
+            self.btn_fav.raise_()
         self.update_state(book_state)
         self.set_favorite(is_favorite)
 
@@ -297,16 +327,85 @@ class BookCard(QFrame):
         layout.addStretch()
         layout.addLayout(footer)
 
-        # Favorite control positioned over the book card
-        self.btn_fav = QPushButton(self)
-        self.btn_fav.setFixedSize(28, 28)
-        self.btn_fav.setGeometry(12 + self.INNER_W - 28 - 8, 12 + 8, 28, 28)
-        self.btn_fav.setCursor(QCursor(Qt.PointingHandCursor))
-        self.btn_fav.setContextMenuPolicy(Qt.NoContextMenu)
-        self.btn_fav.clicked.connect(lambda: self.favorite_toggled.emit(self.file_path))
-        self.btn_fav.raise_()
+    def _build_row(self, pixmap):
+        row = QHBoxLayout(self)
+        row.setContentsMargins(13, 8, 13, 8)
+        row.setSpacing(12)
+        cover = QLabel()
+        cover.setFixedSize(40, 58)
+        cover.setAlignment(Qt.AlignCenter)
+        if pixmap and not pixmap.isNull():
+            cover.setPixmap(pixmap.scaled(cover.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        else:
+            cover.setPixmap(load_svg_icon("book-open", "#64748B").pixmap(23, 23))
+        row.addWidget(cover)
+        details = QVBoxLayout()
+        details.setSpacing(3)
+        details.setAlignment(Qt.AlignVCenter)
+        self.lbl_title = QLabel()
+        self.lbl_author = QLabel()
+        for label, value in ((self.lbl_title, self.display_title), (self.lbl_author, self.display_author)):
+            label.setTextFormat(Qt.PlainText)
+            label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            label.setToolTip(value)
+            details.addWidget(label)
+        set_style(self.lbl_title, "font-size: 14px; font-weight: 600;")
+        set_style(self.lbl_author, "font-size: 12px; color: #94A3B8;")
+        row.addLayout(details, 1)
+        fmt = book_format(self.file_path)
+        badge = QLabel(fmt.upper())
+        badge.setAlignment(Qt.AlignCenter)
+        color = "#047857" if fmt == "epub" else "#B42332"
+        set_style(badge, f"background: {color}; color: white; font-weight: 700; font-size: 10px; border-radius: 5px;")
+        badge.setFixedSize(45, 21)
+        row.addWidget(badge)
+        self.lbl_pages = QLabel()
+        self.lbl_pages.setAlignment(Qt.AlignCenter)
+        set_style(self.lbl_pages, "color: #64748B; font-size: 12px;")
+        row.addWidget(self.lbl_pages)
+        progress = QVBoxLayout()
+        progress.setAlignment(Qt.AlignVCenter)
+        self.lbl_badge = QLabel()
+        self.lbl_badge.setAlignment(Qt.AlignCenter)
+        self.lbl_badge.setFixedWidth(112)
+        self.progress = QProgressBar()
+        self.progress.setFixedSize(112, 5)
+        self.progress.setTextVisible(False)
+        progress.addWidget(self.lbl_badge)
+        progress.addWidget(self.progress)
+        row.addLayout(progress)
+        row.addWidget(self.btn_fav)
+        row.addWidget(self.check)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.list_mode:
+            for label, value in ((self.lbl_title, self.display_title), (self.lbl_author, self.display_author)):
+                label.setText(label.fontMetrics().elidedText(value, Qt.ElideRight, label.width()))
+
+    def set_selection(self, selecting, selected):
+        if self.selecting == selecting and self.check.isChecked() == selected:
+            return
+        self.selecting = selecting
+        self.check.setChecked(selected)
+        self.check.setVisible(selecting)
+        self.btn_fav.setVisible(not selecting and (self.list_mode or self._hovered or self.is_favorite))
+        self.setProperty("selected", selected)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
 
     def _sync_fav_visibility_and_style(self):
+        if self.selecting:
+            self.btn_fav.hide()
+            return
+        if self.list_mode:
+            self.btn_fav.setIcon(load_svg_icon("star-filled" if self.is_favorite else "star",
+                                              "#FBBF24" if self.is_favorite else "#94A3B8", 16))
+            self.btn_fav.setToolTip(t("card.fav_remove" if self.is_favorite else "card.fav_add"))
+            self.btn_fav.setObjectName("IconToolBtn")
+            self.btn_fav.show()
+            return
         if self.is_favorite:
             self.btn_fav.setIcon(load_svg_icon("star-filled", "#FBBF24", 14))
             self.btn_fav.setToolTip(t("card.fav_remove"))
@@ -352,7 +451,10 @@ class BookCard(QFrame):
         elif book_state.get("status_override") == "reading" and not page:
             percent = 1
 
-        self.cover_art.set_progress(percent)
+        if self.list_mode:
+            self.progress.setValue(percent)
+        else:
+            self.cover_art.set_progress(percent)
         self.lbl_pages.setText(t("card.pages_short", total=total))
 
         if percent == 100:
@@ -367,7 +469,7 @@ class BookCard(QFrame):
                 font-size: 10.5px;
             """)
         elif percent > 0:
-            self.lbl_badge.setText(f"%{percent} • S.{page + 1}")
+            self.lbl_badge.setText(t("card.progress", percent=percent, page=page + 1))
             set_style(self.lbl_badge, """
                 background-color: rgba(59, 130, 246, 0.14);
                 color: #60A5FA;
@@ -389,8 +491,7 @@ class BookCard(QFrame):
                 font-size: 10.5px;
             """)
         else:
-            unread_txt = "Okunmadı" if Translator.get_language() == "tr" else "Unread"
-            self.lbl_badge.setText(unread_txt)
+            self.lbl_badge.setText(t("archive.status.unread"))
             set_style(self.lbl_badge, """
                 background-color: rgba(255, 255, 255, 0.04);
                 color: #71717A;
@@ -407,18 +508,22 @@ class BookCard(QFrame):
 
     def enterEvent(self, event):
         self._hovered = True
-        self.cover_art.set_hovered(True)
+        if not self.list_mode:
+            self.cover_art.set_hovered(True)
         self._sync_fav_visibility_and_style()
         super().enterEvent(event)
 
     def leaveEvent(self, event):
         self._hovered = False
-        self.cover_art.set_hovered(False)
+        if not self.list_mode:
+            self.cover_art.set_hovered(False)
         self._sync_fav_visibility_and_style()
         super().leaveEvent(event)
 
     def paintEvent(self, event):
         super().paintEvent(event)
+        if self.list_mode:
+            return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
@@ -434,23 +539,61 @@ class BookCard(QFrame):
             )
         painter.end()
 
+    def _activate(self, modifiers):
+        if self.selecting or modifiers & (Qt.ControlModifier | Qt.ShiftModifier):
+            self.selection_requested.emit(self.file_path, modifiers)
+        else:
+            self.clicked.emit(self.file_path)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+            self._activate(event.modifiers())
+            return
+        super().keyPressEvent(event)
+
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
-            self.clicked.emit(self.file_path)
-        else:
-            super().mousePressEvent(event)
+            self._drag_start = event.position().toPoint()
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self._drag_start is not None and event.buttons() & Qt.LeftButton:
+            if (event.position().toPoint() - self._drag_start).manhattanLength() >= QApplication.startDragDistance():
+                self._drag_start = None
+                drag = QDrag(self)
+                data = QMimeData()
+                data.setData(self.DRAG_TYPE, b"book")
+                drag.setMimeData(data)
+                drag.setPixmap(self.grab().scaledToHeight(64, Qt.SmoothTransformation))
+                drag.exec(Qt.CopyAction)
+                drag.deleteLater()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton and self._drag_start is not None:
+            self._drag_start = None
+            if self.rect().contains(event.position().toPoint()):
+                self._activate(event.modifiers())
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
 
     def contextMenuEvent(self, event):
         menu = QMenu(self)
 
         total = max(1, self.meta.get("total_pages", 1))
         page = self.book_state.get("page", 0)
-        is_completed = (page >= total - 1 and total > 1)
+        is_completed = self.book_state.get("status_override") == "completed" or (page >= total - 1 and total > 1)
 
         act_open = menu.addAction(
             load_svg_icon("book-open", "#60A5FA", 14),
             t("card.ctx.open")
         )
+        act_collections = menu.addAction(load_svg_icon("layers"), t("collection.manage"))
+        act_select = menu.addAction(load_svg_icon("check-circle"), t("bulk.toggle"))
         act_edit = menu.addAction(
             load_svg_icon("edit", "#E4E6EB", 14),
             t("archive.ctx.edit")
@@ -474,7 +617,7 @@ class BookCard(QFrame):
             load_svg_icon("rotate-ccw", "#94A3B8", 14),
             t("card.ctx.reset_progress")
         )
-        act_reset.setEnabled(page > 0)
+        act_reset.setEnabled(page > 0 or is_completed or self.book_state.get("status_override") == "reading")
 
         menu.addSeparator()
 
@@ -493,6 +636,10 @@ class BookCard(QFrame):
 
         if chosen == act_open:
             self.clicked.emit(self.file_path)
+        elif chosen == act_collections:
+            self.collections_requested.emit(self.file_path, event.globalPos())
+        elif chosen == act_select:
+            self.selection_requested.emit(self.file_path, Qt.NoModifier)
         elif chosen == act_edit:
             self.edit_metadata_requested.emit(self.file_path)
         elif chosen == act_fav:
