@@ -1,99 +1,148 @@
 import os
-from config.formats import BOOK_EXTENSIONS
+import time
+
 from PySide6.QtCore import QObject, QRunnable, Signal
+
+from config.formats import BOOK_EXTENSIONS
 
 
 class LibraryScanSignals(QObject):
-    library_started = Signal(int, int, str)  # lib_idx, lib_total, lib_name
-    progress = Signal(int, int, str)         # current, total, file_name
-    library_finished = Signal(str, list)     # library_id, list of meta dicts
-    finished = Signal(int)                   # number of unreadable files/folders
+    library_started = Signal(int, int, str)
+    progress = Signal(int, int, str)
+    library_finished = Signal(str, object)
+    finished = Signal(int)
+
+
+def _key(path):
+    return os.path.normcase(os.path.abspath(path))
 
 
 class MultiLibraryScanWorker(QRunnable):
-    """Scan one or more library folders in order."""
+    """Enumerate files, but open documents only on cache misses or full scans."""
 
-    def __init__(self, libraries: list, pdf_service, render_service, cache_service):
+    def __init__(self, libraries, pdf_service, render_service, cache_service, *,
+                 full=False, known_books=()):
         super().__init__()
-        self.libraries = libraries
+        self.libraries = [dict(lib, books=[dict(b) for b in lib.get("books", [])]) for lib in libraries]
         self.pdf_service = pdf_service
         self.render_service = render_service
         self.cache_service = cache_service
         self.signals = LibraryScanSignals()
+        self.full = full
         self._cancelled = False
+        self.known = {_key(b["file_path"]): dict(b) for b in known_books}
+        for lib in self.libraries:
+            for book in lib["books"]:
+                self.known.setdefault(_key(book["file_path"]), book)
+        self.counts = dict(added=0, updated=0, unchanged=0, missing=0, covers=0, skipped=0)
+        self.refreshed = set()
+        self._seen = {}
 
     def cancel(self):
         self._cancelled = True
 
-    def _collect_book_paths(self, folder_path: str, include_subfolders: bool) -> list:
-        book_paths = []
-        if include_subfolders:
-            for root, _, files in os.walk(folder_path):
-                if self._cancelled:
-                    return []
-                for fname in files:
-                    if fname.lower().endswith(BOOK_EXTENSIONS):
-                        book_paths.append(os.path.join(root, fname))
-        else:
-            for fname in os.listdir(folder_path):
-                if fname.lower().endswith(BOOK_EXTENSIONS):
-                    full = os.path.join(folder_path, fname)
-                    if os.path.isfile(full):
-                        book_paths.append(full)
+    def _collect_book_paths(self, folder_path, include_subfolders):
+        paths = []
 
-        book_paths.sort(key=lambda p: os.path.basename(p).lower())
-        return book_paths
+        def raise_error(error):
+            raise error
+
+        for root, _, files in os.walk(folder_path, onerror=raise_error):
+            if self._cancelled:
+                return []
+            paths.extend(os.path.join(root, f) for f in files if f.lower().endswith(BOOK_EXTENSIONS))
+            if not include_subfolders:
+                break
+        return sorted(paths, key=lambda p: os.path.basename(p).casefold())
+
+    def _read_book(self, path, key):
+        old = self.known.get(key)
+        try:
+            info = os.stat(path)
+            same = (old and old.get("file_size") == info.st_size
+                    and old.get("modified_at") == info.st_mtime_ns)
+            if same and not self.full:
+                book = dict(old)
+            else:
+                book = self.pdf_service.extract_metadata(path)
+                book.update(file_size=info.st_size, modified_at=info.st_mtime_ns,
+                            added_at=old.get("added_at", 0) if old else time.time())
+            book.pop("missing", None)
+        except FileNotFoundError:
+            if old:
+                self.counts["missing"] += 1
+                return dict(old, missing=True)
+            self.counts["skipped"] += 1
+            return None
+        except Exception:
+            # A locked/corrupt replacement must not erase a prior catalog entry.
+            self.counts["skipped"] += 1
+            return old
+
+        status = "added" if not old else "unchanged" if same else "updated"
+        self.counts[status] += 1
+        try:
+            changed = old and "modified_at" in old and not same
+            if self.full or changed or not self.cache_service.has_cover(path):
+                cover = self.render_service.render_cover_image(path)
+                if not cover.isNull():
+                    self.cache_service.save_cover_image(path, cover)
+                    self.refreshed.add(path)
+                    if same and not self.full:
+                        self.counts["covers"] += 1
+        except Exception:
+            self.counts["skipped"] += 1
+        return book
 
     def run(self):
-        skipped = 0
-        lib_total = len(self.libraries)
-        for lib_idx, lib in enumerate(self.libraries, start=1):
+        for index, lib in enumerate(self.libraries, 1):
             if self._cancelled:
                 return
-
-            lib_id = lib["id"]
-            lib_name = lib["name"]
-            folder_path = lib.get("folder_path", "")
-            include_subfolders = lib.get("include_subfolders", False)
-
-            self.signals.library_started.emit(lib_idx, lib_total, lib_name)
-
+            self.signals.library_started.emit(index, len(self.libraries), lib["name"])
             try:
-                if "paths" in lib:
-                    book_paths = lib["paths"]
-                elif os.path.isdir(folder_path):
-                    book_paths = self._collect_book_paths(folder_path, include_subfolders)
-                else:
-                    skipped += 1
-                    continue
+                paths = lib.get("paths")
+                if paths is None:
+                    paths = self._collect_book_paths(lib["folder_path"], lib.get("include_subfolders", False))
             except OSError:
-                skipped += 1
+                # An offline drive / unreadable subtree is not an empty library.
+                self.counts["skipped"] += 1
                 continue
-            total = len(book_paths)
+            previous = {_key(b["file_path"]): b for b in lib["books"]}
             results = []
-
-            for idx, full_path in enumerate(book_paths, start=1):
+            for idx, path in enumerate(paths, 1):
                 if self._cancelled:
                     return
-                fname = os.path.basename(full_path)
-                self.signals.progress.emit(idx, total, fname)
-                try:
-                    meta = self.pdf_service.extract_metadata(full_path)
-                except Exception:
-                    skipped += 1
-                    continue
-                results.append(meta)
-                try:
-                    if not self.cache_service.has_cover(full_path):
-                        cover_img = self.render_service.render_cover_image(full_path)
-                        self.cache_service.save_cover_image(full_path, cover_img)
-                except Exception:
-                    continue
-
-            if not self._cancelled:
-                self.signals.library_finished.emit(lib_id, results)
+                if idx == 1 or idx % 50 == 0 or idx == len(paths):
+                    self.signals.progress.emit(idx, len(paths), os.path.basename(path))
+                key = _key(path)
+                prior = previous.pop(key, None)
+                if key not in self._seen:
+                    self._seen[key] = self._read_book(path, key)
+                book = self._seen[key]
+                if book:
+                    entry = dict(book)
+                    if prior and prior.get("relinked"):
+                        entry["relinked"] = True
+                    else:
+                        entry.pop("relinked", None)
+                    results.append(entry)
+            for key, old in previous.items():
+                if self._cancelled:
+                    return
+                path = old["file_path"]
+                if not os.path.isfile(path):
+                    results.append(dict(old, missing=True))
+                    if key not in self._seen:
+                        self.counts["missing"] += 1
+                        self._seen[key] = results[-1]
+                elif old.get("relinked"):
+                    if key not in self._seen:
+                        self._seen[key] = self._read_book(path, key)
+                    results.append(dict(self._seen[key] or old, relinked=True))
+            if not self._cancelled and ("paths" in lib or results != lib["books"]):
+                self.signals.library_finished.emit(lib["id"], results)
         if not self._cancelled:
-            self.signals.finished.emit(skipped)
+            self.signals.finished.emit(self.counts["skipped"])
 
 
 class PageRenderSignals(QObject):

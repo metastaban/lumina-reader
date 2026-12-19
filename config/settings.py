@@ -8,6 +8,7 @@ import uuid
 from copy import deepcopy
 from datetime import datetime, date
 from config.formats import book_format
+from services.pdf_metadata import pdf_changes
 from config.text_search import search_key
 from config.i18n import detect_system_language, Translator, SUPPORTED_LANGUAGES, t
 
@@ -73,6 +74,7 @@ class SettingsManager:
             "fit_mode": "fit_width",
             "zoom": 1.35,
             "sort_by": "recent",
+            "new_book_days": 14,
             "tts_voice": default_voice,
             "tts_speed": 1.0,
             "tts_auto_next": True,
@@ -293,26 +295,66 @@ class SettingsManager:
         self.save()
         return new_lib
 
-    def update_library_books(self, lib_id: str, books_meta: list):
+    def _merge_scan(self, book, previous):
+        path = book["file_path"]
+        if previous is not None:
+            book["added_at"] = previous.get("added_at", 0)
+            if previous.get("relinked"):
+                book["relinked"] = True
+        elif "added_at" not in book:
+            book["added_at"] = time.time()
+        state = self.data["books"].get(path, {})
+        # Older releases stored user edits in the reading record, not the PDF.
+        if state.get("title"):
+            overrides = state.get("metadata_fields", ("title", "author", "publisher"))
+            for field in ("title", "author", "publisher"):
+                if field in overrides:
+                    book[field] = state.get(field, "")
+                else:
+                    state[field] = book.get(field, "")
+            if overrides:
+                book["edited"] = True
+        return book
+
+    def update_library_books(self, lib_id: str, books_meta: list, *, autosave=True):
         lib = self.get_library(lib_id)
-        if lib is not None:
-            previous = {self._path_key(b["file_path"]): b for b in lib.get("books", []) if b.get("file_path")}
-            loose = {self._path_key(b["file_path"]): b["file_path"] for b in self.data["loose_books"]}
-            scanned = set()
-            for book in books_meta:
-                key = self._path_key(book["file_path"])
-                scanned.add(key)
-                if key in loose:
-                    book["file_path"] = loose[key]
-                if previous.get(key, {}).get("relinked"):
-                    book["relinked"] = True
-            # A missing drive or a move is not a request to forget the book.
-            lib["books"] = books_meta + [
-                book for key, book in previous.items()
-                if key not in scanned and (book.get("relinked") or not os.path.isfile(book["file_path"]))
-            ]
+        if lib is None:
+            return False
+        previous = {self._path_key(b["file_path"]): b for b in lib.get("books", []) if b.get("file_path")}
+        loose = {self._path_key(b["file_path"]): b for b in self.data["loose_books"]}
+        merged = []
+        for incoming in books_meta:
+            book = dict(incoming)
+            key = self._path_key(book["file_path"])
+            prior = previous.pop(key, None)
+            if key in loose:
+                book["file_path"] = loose[key]["file_path"]
+            self._merge_scan(book, prior or loose.get(key))
+            if key in loose:
+                loose[key].update(book)
+                if not book.get("missing"):
+                    loose[key].pop("missing", None)
+            merged.append(book)
+        # Retain references to moved files and explicitly reconnected books.
+        merged.extend(b for b in previous.values()
+                      if b.get("relinked") or not os.path.isfile(b["file_path"]))
+        if merged == lib["books"]:
+            return False
+        lib["books"] = merged
+        if autosave:
             self._prune_collections()
             self.save()
+        return True
+
+    def commit_scan(self, results):
+        if not results:
+            return False
+
+        def change():
+            for lib_id, books in results.items():
+                self.update_library_books(lib_id, books, autosave=False)
+            self._prune_collections()
+        return self._catalog_change(change)
 
     def update_library_subfolders(self, lib_id: str, include_subfolders: bool):
         lib = self.get_library(lib_id)
@@ -396,7 +438,7 @@ class SettingsManager:
                 path = book["file_path"]
                 key = self._path_key(path)
                 if key not in known:
-                    self.data["loose_books"].append(book)
+                    self.data["loose_books"].append(self._merge_scan(dict(book), None))
                     known[key] = path
                     added.append(path)
                 if collection and known[key] not in members:
@@ -473,6 +515,8 @@ class SettingsManager:
                         if book is source or (book.get("file_path")
                             and self._path_key(book["file_path"]) not in (old_key, new_key))
                     ]
+                    source.pop("missing", None)
+                    source.pop("modified_at", None)
                     source.update(file_path=new_path, file_name=os.path.basename(new_path),
                                   format=book_format(new_path), total_pages=total_pages, relinked=True)
             for collection in self.data["collections"]:
@@ -548,6 +592,7 @@ class SettingsManager:
     def update_book_progress(self, file_path, page, total_pages, title="", author="", *, anchor=None):
         state = self.get_book_state(file_path)
         state["page"] = page
+        state["ever_opened"] = True
         if anchor is not None:
             state["epub_anchor"] = anchor
             if any(anchor) and page == 0 and state["status_override"] != "completed":
@@ -593,6 +638,8 @@ class SettingsManager:
 
     def reset_book_progress(self, file_path: str, *, autosave=True):
         state = self.get_book_state(file_path)
+        if state.get("last_opened"):
+            state["ever_opened"] = True
         state["page"] = 0
         state.pop("epub_anchor", None)
         state["last_opened"] = 0
@@ -602,6 +649,22 @@ class SettingsManager:
         self.data["recent_books"] = [p for p in self.data.get("recent_books", []) if p != file_path]
         if autosave:
             self.save()
+
+    def save_with_pdf_edits(self, edits, *, notify=True):
+        with pdf_changes(edits):
+            if edits:
+                for path, fields in edits.items():
+                    record = self.data["books"][path]
+                    record["pending_pdf"] = sorted(set(record.get("pending_pdf", [])) - fields.keys())
+                for lib in self.library_sources():
+                    for book in lib["books"]:
+                        path = book["file_path"]
+                        if path in edits:
+                            info = os.stat(path)
+                            book.update(file_size=info.st_size, modified_at=info.st_mtime_ns)
+                            book.pop("missing", None)
+            if not self.save(notify=notify):
+                raise OSError("Could not save the catalog")
 
     def update_digital_book_archive_meta(
         self,
@@ -616,10 +679,30 @@ class SettingsManager:
         finished_date: str,
         *,
         autosave: bool = True,
+        write_pdf: bool = True,
     ):
-        """Update the archive metadata and reading progress of an existing digital book."""
+        """Return changed bibliographic fields for a pending bulk transaction."""
+        if autosave:
+            original = self.data
+            self.data = deepcopy(original)
+            try:
+                fields = self.update_digital_book_archive_meta(
+                    file_path, title, author, publisher, status, current_page_1based,
+                    total_pages, reading_list, finished_date, autosave=False,
+                )
+                record = self.data["books"][file_path]
+                if write_pdf and book_format(file_path) == "pdf":
+                    fields.update({key: record[key] for key in record.get("pending_pdf", [])})
+                edits = {file_path: fields} if fields and write_pdf else {}
+                self.save_with_pdf_edits(edits)
+                return fields
+            except Exception:
+                self.data = original
+                raise
         total = max(1, int(total_pages))
         state = self.get_book_state(file_path)
+        legacy_fields = ("title", "author", "publisher") if state.get("title") else ()
+        overrides = set(state.get("metadata_fields", legacy_fields))
         old_page = int(state.get("page", 0))
         was_reading = state.get("status_override") in ("reading", "completed")
         old_page_1b = old_page + 1 if old_page > 0 or was_reading else 0
@@ -654,14 +737,21 @@ class SettingsManager:
         if reading_list.strip():
             self.ensure_reading_list(reading_list.strip(), autosave=False)
 
-        # Update the title and author in each library catalog.
+        fields = {}
         for lib in self.library_sources():
-            for b in lib.get("books", []):
-                if b.get("file_path") == file_path:
-                    if title.strip():
-                        b["title"] = title.strip()
-                    b["author"] = author.strip()
+            for book in lib.get("books", []):
+                if book.get("file_path") != file_path:
+                    continue
+                for field in ("title", "author", "publisher"):
+                    if state[field] != book.get(field, ""):
+                        fields[field] = state[field]
+                    book[field] = state[field]
+                if fields or overrides:
+                    book["edited"] = True
 
+        state["metadata_fields"] = sorted(overrides | fields.keys())
+        if book_format(file_path) == "pdf":
+            state["pending_pdf"] = sorted(set(state.get("pending_pdf", [])) | fields.keys())
         self.data.setdefault("books", {})[file_path] = state
 
         diff = max(0, new_page_1b - old_page_1b)
@@ -672,8 +762,7 @@ class SettingsManager:
                 file_path, "digital", pages_read=diff, seconds=0, autosave=False, activity_date_iso=act_iso
             )
 
-        if autosave:
-            self.save()
+        return fields if book_format(file_path) == "pdf" else {}
 
     # --- Reading lists and physical books ---
     def get_reading_lists(self) -> list:

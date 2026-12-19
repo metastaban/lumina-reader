@@ -2,18 +2,34 @@
 
 Lumina Reader is a Windows desktop app for reading PDFs and DRM-free EPUBs, organizing a personal library, and tracking digital and physical books together. The interface is available in English and Turkish.
 
-## What's new in v1.9.0
+## What's new in v1.10.0
 
-- **EPUB 2 and 3 support.** Scan mixed folders, filter by PDF or EPUB, and group books by format. Cover badges make different editions easy to distinguish.
-- **Reading settings for each book.** Adjust EPUB typography and page width or use PDF zoom presets. Turn on **Only for this book** before making changes to keep your shared settings intact.
-- **New fullscreen controls.** Move the pointer to the bottom edge to navigate, search, bookmark, read aloud, or change appearance. Exiting fullscreen restores the previous window state and keeps your place in a scrolled PDF.
-- **Format-aware archive and statistics.** Filter digital editions separately, see completion counts and reading time by format, and retain format information in CSV and Excel exports.
+- **Faster rescans.** Lumina checks file size and modification time before opening a book. Unchanged books stay on screen while the scan runs, and missing covers can be regenerated separately.
+- **More ways to organize books.** Add individual files, drag and drop books, create collections across folders, and switch between grid and list views.
+- **Bulk actions.** Select multiple books to manage favorites, collections, completion status and reading progress together.
+- **Newly Added and Unread are separate filters.** Sort by author, date added or file size, as well as title, progress and recent activity.
+- **PDF metadata editing.** Save title, author and publisher changes to the original PDF or keep them in Lumina only.
 
-**Upgrading from a PDF-only version?** Rescan your existing library folders to discover EPUBs. A PDF and an EPUB of the same title keep separate reading progress and annotations.
+**Upgrading from v1.9.0 or earlier?** The first rescan may take longer while Lumina records file sizes and modification times. Books with no known date added are not marked as new. Subsequent scans reuse the saved information.
+
+## Managing your library
+
+- **Add books:** Choose **Add files** or press **Ctrl + O** to select one or more PDFs or DRM-free EPUB 2/3 books without scanning their parent folder. You can also drop files or a folder onto the library.
+- **Organize:** Create a collection under **My collections**, then drag books onto it. A book can belong to several collections without moving or copying the file. Removing a book from a collection leaves it in the library.
+- **Select:** Use **Select**, Ctrl + click, Shift + click or Ctrl + A. Selection carries over between grid and list views. Filtering a book out also removes it from the selection.
+- **Remove with care:** Bulk removal from the library deletes the selected books' reading progress, notes and bookmarks from Lumina, but does not delete the files on disk.
+- **Rescan:** Use the normal scan for everyday updates. Right-click the scan button or a linked folder and choose **Full scan** to reread all book metadata and rebuild covers. If a file has moved, open its library entry to reconnect it.
+- **Find recent additions:** **Newly Added** uses the date a book first entered Lumina, not its Windows creation date. The default is 14 days; choose 7, 14, 30 or 60 days in **Settings**. Opening a book clears its **New** badge without removing it from the date filter.
+
+### Editing PDF metadata
+
+When editing a PDF in the library or archive, **Save metadata changes to the PDF file too** is checked by default. Clear it to keep changes in Lumina only. Title and author are written to PDF document properties and XMP; publisher is stored in XMP. Reading progress, annotations and reading lists stay in Lumina. EPUB files are not modified.
+
+For CSV and XLSX imports, writing to the original PDFs is **off by default**. Review the matched books in the import preview before enabling it. Keep backups of your original documents.
 
 ## Reading and customization
 
-Open **Reading appearance** in the reader toolbar. The available controls depend on the book format.
+Open **Reading appearance** in the reader toolbar. Enable **Only for this book** before editing to keep shared settings intact. In fullscreen, move the pointer to the bottom edge or press F10 to access the controls.
 
 | Setting | PDF | EPUB |
 | --- | --- | --- |
@@ -28,19 +44,23 @@ EPUB text reflows when you resize the window or change typography. The page numb
 
 ## Library and reading tools
 
-- **Library:** Add multiple folders, optionally scan subfolders, search by title or author, and combine format filters with favorites and reading status. Reconnect moved books without losing their reading records.
+- **Library:** Link multiple folders, optionally scan subfolders, search by title or author, and group by library, author or format. PDF and EPUB editions of the same title keep separate progress and annotations.
 - **Navigation:** Browse the table of contents, search book text, jump to a page, or return to your previous location.
 - **Annotations:** Bookmark pages, highlight passages in four colors, and attach notes to a page or selected text.
 - **Read aloud:** Listen with Turkish and English voices, adjustable speed and word tracking. Speech synthesis uses the online `edge-tts` service and sends the text to be spoken to that service.
-- **Archive:** Manage physical and digital books, reading lists, completion dates and annual goals. Import or export CSV and XLSX records. Scan digital files before importing their records; spreadsheets do not contain the books themselves.
+- **Archive:** Manage physical and digital books, reading lists, completion dates and annual goals. Compare completion counts and reading time by format. Add digital books before importing CSV or XLSX records; spreadsheets do not contain the books themselves.
 
 ## Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
+| Ctrl + O | Add PDF or EPUB files to the library |
+| Ctrl + click / Shift + click | Toggle a book in the selection / select a range |
+| Ctrl + A | Select all visible books when not editing text |
+| Esc in the library | Leave selection mode |
 | F11 | Enter or leave fullscreen |
 | F10 | Show and focus fullscreen controls, or return to reading |
-| Esc | Close in-book search first, then leave fullscreen |
+| Esc in the reader | Close in-book search first, then leave fullscreen |
 | Ctrl + F | Search the current library, archive or book |
 | Left / Right or Page Up / Page Down | Turn pages when the reading area has focus |
 | Ctrl + mouse wheel or Ctrl + plus/minus | Adjust PDF zoom or EPUB text size |
@@ -52,7 +72,7 @@ EPUB text reflows when you resize the window or change typography. The page numb
 ## Download
 
 1. Open [GitHub Releases](https://github.com/metastaban/lumina-reader/releases).
-2. Download the Windows installer under **Assets**. For v1.9.0, choose `LuminaReader_Setup_v1.9.0.exe`.
+2. Download the Windows installer under **Assets**. For v1.10.0, choose `LuminaReader_Setup_v1.10.0.exe`.
 3. Run the installer and launch Lumina Reader from the Start menu or the optional desktop shortcut.
 
 ## Local data

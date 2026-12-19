@@ -316,6 +316,9 @@ class ImportPreviewDialog(QDialog):
         root.addWidget(self.change_details)
 
         # 5. Summary and confirmation actions
+        self.write_pdf = QCheckBox(t("archive.pdf.import"))
+        self.write_pdf.setToolTip(t("archive.pdf.tip"))
+        root.addWidget(self.write_pdf)
         footer = QHBoxLayout()
         footer.setSpacing(10)
 
@@ -703,6 +706,10 @@ class ImportPreviewDialog(QDialog):
         )
         self.btn_commit.setText(f" {t('import.preview.commit_btn', count=len(valid_selected))}")
         self.btn_commit.setEnabled(len(valid_selected) > 0)
+        has_pdf = any((r.get("target_record") or {}).get("format") == "pdf" for r in valid_selected)
+        self.write_pdf.setVisible(has_pdf)
+        if not has_pdf:
+            self.write_pdf.setChecked(False)
 
     def get_approved_rows(self) -> list[dict]:
         return list(self.preview_rows)

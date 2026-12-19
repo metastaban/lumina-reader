@@ -1,4 +1,3 @@
-import os
 import re
 import time
 from PySide6.QtWidgets import (
@@ -154,9 +153,8 @@ class BookCard(QFrame):
     CARD_W = 196
     CARD_H = 354
     INNER_W = 172
-    NEW_BOOK_MAX_AGE_SECONDS = 14 * 24 * 3600  # Books added in the last 14 days are new.
 
-    def __init__(self, meta: dict, cover_pixmap: QPixmap, book_state: dict, is_favorite: bool = False, *, list_mode=False):
+    def __init__(self, meta: dict, cover_pixmap: QPixmap, book_state: dict, is_favorite: bool = False, *, list_mode=False, new_days=14):
         super().__init__()
         self.list_mode = list_mode
         self.selecting = False
@@ -168,7 +166,7 @@ class BookCard(QFrame):
         self._hovered = False
 
         self.display_title, self.display_author = self._resolve_title_author(meta)
-        self._file_added_ts = self._detect_file_added_timestamp(self.file_path)
+        self.new_days = new_days
 
         self.setObjectName("BookCard")
         if self.list_mode:
@@ -203,30 +201,24 @@ class BookCard(QFrame):
         self.set_favorite(is_favorite)
 
     @staticmethod
-    def _detect_file_added_timestamp(file_path: str) -> float:
-        try:
-            return os.path.getctime(file_path)
-        except OSError:
-            try:
-                return os.path.getmtime(file_path)
-            except OSError:
-                return 0.0
+    def in_new_window(meta, days, now):
+        added = meta.get("added_at") or 0
+        return added > 0 and 0 <= now - added < days * 86400
 
     @property
-    def is_recently_added(self) -> bool:
-        """Identify unopened books added within the last 14 days."""
-        page = self.book_state.get("page", 0)
-        last_opened = self.book_state.get("last_opened", 0)
-        if page > 0 or last_opened > 0 or self._file_added_ts <= 0:
-            return False
-        return (time.time() - self._file_added_ts) <= self.NEW_BOOK_MAX_AGE_SECONDS
+    def is_recently_added(self):
+        """The badge, unlike the date filter, disappears once the book is opened."""
+        return (self.in_new_window(self.meta, self.new_days, time.time())
+                and not self.book_state.get("ever_opened")
+                and not self.book_state.get("last_opened")
+                and not self.book_state.get("page"))
 
     @staticmethod
     def _resolve_title_author(meta: dict) -> tuple[str, str]:
         title = (meta.get("title") or "").strip()
         author = (meta.get("author") or "").strip()
 
-        if not author and title:
+        if not author and title and not meta.get("edited"):
             parts = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
             if len(parts) == 2:
                 cand_author, cand_title = parts[0].strip(), parts[1].strip()
@@ -457,7 +449,10 @@ class BookCard(QFrame):
             self.cover_art.set_progress(percent)
         self.lbl_pages.setText(t("card.pages_short", total=total))
 
-        if percent == 100:
+        if self.meta.get("missing"):
+            self.lbl_badge.setText(t("card.missing"))
+            set_style(self.lbl_badge, "color: #F87171; font-size: 11px; font-weight: 600;")
+        elif percent == 100:
             self.lbl_badge.setText(t("card.completed"))
             set_style(self.lbl_badge, """
                 background-color: rgba(16, 185, 129, 0.14);

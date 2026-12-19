@@ -213,6 +213,16 @@ class SettingsView(QWidget):
         self.lbl_sec_storage = QLabel(t("settings.section.storage"))
         self.lbl_sec_storage.setObjectName("SettingsSectionTitle")
         s_layout.addWidget(self.lbl_sec_storage)
+        days_row = QHBoxLayout()
+        self.days_label = QLabel()
+        self.new_days = SegmentedControl([(str(n), "") for n in (7, 14, 30, 60)])
+        self.new_days.set_value(str(self.settings.get("new_book_days", 14)))
+        self.new_days.changed.connect(self._set_new_days)
+        days_row.addWidget(self.days_label)
+        days_row.addStretch()
+        days_row.addWidget(self.new_days)
+        s_layout.addLayout(days_row)
+        s_layout.addWidget(self._make_divider())
 
         self.lbl_libs_title = QLabel(t("settings.libs.label"))
         set_style(self.lbl_libs_title, "font-size: 13.5px; font-weight: 600; color: #F1F5F9;")
@@ -503,6 +513,10 @@ class SettingsView(QWidget):
         self._rebuild_libraries_list()
         self.libraries_modified.emit()
 
+    def _set_new_days(self, days):
+        self.settings.set("new_book_days", int(days))
+        self.libraries_modified.emit()
+
     def refresh_values(self):
         cur_fit = self.settings.get("fit_mode", "fit_width")
         self.seg_fit.set_value(cur_fit if cur_fit in ("fit_width", "fit_page") else "fit_width")
@@ -544,6 +558,8 @@ class SettingsView(QWidget):
         self.btn_fg_color.setText(t("popover.fg_color"))
 
         self.lbl_sec_storage.setText(t("settings.section.storage"))
+        self.days_label.setText(t("settings.new_days"))
+        self.new_days.set_labels({str(n): t("settings.days", n=n) for n in (7, 14, 30, 60)})
         self.lbl_libs_title.setText(t("settings.libs.label"))
         self.lbl_cache_title.setText(t("settings.cache.label"))
         self.lbl_cache_desc.setText(t("settings.cache.desc", size=self._get_cache_size_str()))

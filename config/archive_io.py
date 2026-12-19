@@ -64,7 +64,7 @@ HEADER_SYNONYMS = {
 def _resolve_meta_title_author(meta: dict) -> tuple[str, str]:
     title = (meta.get("title") or "").strip()
     author = (meta.get("author") or "").strip()
-    if not author and title:
+    if not author and title and not meta.get("edited"):
         parts = re.split(r"\s+[-–—]\s+", title, maxsplit=1)
         if len(parts) == 2:
             cand_author, cand_title = parts[0].strip(), parts[1].strip()
@@ -375,7 +375,8 @@ def build_existing_book_index(settings) -> dict:
             reading = override == "reading" or (page > 0 and override != "unread")
             status = "completed" if complete else "reading" if reading else "unread"
             by_title.setdefault(search_key(title), []).append({
-                **st, "ref": fp, "kind": "digital", "format": book_format(fp), "title": title, "author": author,
+                **st, "publisher": st.get("publisher") or meta.get("publisher", ""),
+                "ref": fp, "kind": "digital", "format": book_format(fp), "title": title, "author": author,
                 "total_pages": total, "status": status,
                 "current_page": total if complete else min(total, page + 1) if reading else 0,
             })
@@ -540,16 +541,16 @@ def transform_raw_rows(
     return preview_rows
 
 
-def commit_import_rows(settings, preview_rows: list[dict]) -> dict[str, int]:
+def commit_import_rows(settings, preview_rows: list[dict], *, write_pdf=False) -> dict[str, int]:
     """Persist approved preview rows as a single archive update."""
     original_data = settings.data
     settings.data = deepcopy(original_data)
     committed = False
     try:
-        result = _apply_import_rows(settings, preview_rows)
+        edits = {}
+        result = _apply_import_rows(settings, preview_rows, edits)
         if result["added"] or result["updated"]:
-            if not settings.save(notify=False):
-                raise OSError("Could not commit archive import")
+            settings.save_with_pdf_edits(edits if write_pdf else {}, notify=False)
             committed = True
         return result
     finally:
@@ -557,7 +558,7 @@ def commit_import_rows(settings, preview_rows: list[dict]) -> dict[str, int]:
             settings.data = original_data
 
 
-def _apply_import_rows(settings, preview_rows: list[dict]) -> dict[str, int]:
+def _apply_import_rows(settings, preview_rows: list[dict], edits) -> dict[str, int]:
     added = 0
     updated = 0
     skipped = 0
@@ -579,7 +580,7 @@ def _apply_import_rows(settings, preview_rows: list[dict]) -> dict[str, int]:
 
         state = row["action_state"]
         if state == "update_dig" and row.get("target_ref"):
-            settings.update_digital_book_archive_meta(
+            changed = settings.update_digital_book_archive_meta(
                 file_path=row["target_ref"],
                 title=row["title"],
                 author=row["author"],
@@ -591,6 +592,8 @@ def _apply_import_rows(settings, preview_rows: list[dict]) -> dict[str, int]:
                 finished_date=row["finished_date"],
                 autosave=False,
             )
+            if changed:
+                edits.setdefault(row["target_ref"], {}).update(changed)
             updated += 1
         elif state == "update_phy" and row.get("target_ref"):
             settings.update_physical_book(

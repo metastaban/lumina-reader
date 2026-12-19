@@ -4,7 +4,7 @@ import subprocess
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QFrame,
     QLineEdit, QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView,
-    QDialog, QSpinBox, QMessageBox, QMenu, QProgressBar, QCalendarWidget, QFileDialog
+    QDialog, QCheckBox, QSpinBox, QMessageBox, QMenu, QProgressBar, QCalendarWidget, QFileDialog
 )
 from PySide6.QtGui import QCursor, QAction, QColor, QDesktopServices, QFontMetrics
 from PySide6.QtCore import Qt, Signal, QDate, QPoint, QUrl
@@ -18,6 +18,7 @@ from config.archive_io import (
 )
 from ui.components import load_svg_icon, ModernComboBox, SegmentedControl, RemoveBookDialog
 from config.formats import book_format
+from services.pdf_metadata import PdfMetadataError
 from ui.book_card import BookCard
 from ui.import_preview_dialog import ImportPreviewDialog
 
@@ -317,6 +318,13 @@ class ArchiveBookDialog(QDialog):
         row_date.addWidget(btn_today)
         layout.addLayout(row_date)
 
+        self.write_pdf = QCheckBox(t("archive.pdf.write"), self)
+        is_pdf = self.mode == "edit_digital" and book_format(self.book_data.get("file_path")) == "pdf"
+        self.write_pdf.setVisible(is_pdf)
+        self.write_pdf.setChecked(is_pdf)
+        self.write_pdf.setToolTip(t("archive.pdf.tip"))
+        layout.addWidget(self.write_pdf)
+
         self.lbl_err = QLabel("")
         self.lbl_err.setWordWrap(True)
         set_style(self.lbl_err, "color: #F87171; font-size: 12px; font-weight: 500;")
@@ -486,6 +494,20 @@ class ArchiveBookDialog(QDialog):
             "reading_list": self.inp_reading_list.text().strip(),
             "finished_date": norm_date,
         }
+        if self.mode == "edit_digital":
+            payload = dict(self._validated_payload)
+            payload["current_page_1based"] = payload.pop("current_page")
+            payload["total_pages"] = self.book_data["total_pages"]
+            try:
+                self.settings.update_digital_book_archive_meta(
+                    file_path=self.book_data["file_path"], write_pdf=self.write_pdf.isChecked(), **payload
+                )
+            except PdfMetadataError as exc:
+                self._show_error(t("archive.pdf." + exc.reason))
+                return
+            except OSError:
+                self._show_error(t("archive.pdf.catalog_error"))
+                return
         self.accept()
 
     def get_payload(self) -> dict:
@@ -776,7 +798,7 @@ class ArchiveView(QWidget):
             res_title, res_author = BookCard._resolve_title_author(meta)
             title = (st.get("title") or res_title or os.path.basename(fp)).strip()
             author = (st.get("author") or res_author or "").strip()
-            publisher = (st.get("publisher") or "").strip()
+            publisher = (st.get("publisher") or meta.get("publisher") or "").strip()
             total = max(1, int(meta.get("total_pages") or st.get("total_pages") or 1))
             page_0b = int(st.get("page", 0))
             override = st.get("status_override", "")
@@ -1193,7 +1215,11 @@ class ArchiveView(QWidget):
             return
 
         try:
-            result = commit_import_rows(self.settings, dlg.get_approved_rows())
+            result = commit_import_rows(self.settings, dlg.get_approved_rows(), write_pdf=dlg.write_pdf.isChecked())
+        except PdfMetadataError as exc:
+            QMessageBox.warning(self, t("archive.import.save_error_title"),
+                                t("archive.pdf.import_error", name=os.path.basename(exc.path)))
+            return
         except OSError:
             QMessageBox.warning(
                 self, t("archive.import.save_error_title"), t("archive.import.save_error_body")
@@ -1237,18 +1263,6 @@ class ArchiveView(QWidget):
         else:
             dlg = ArchiveBookDialog(self.settings, mode="edit_digital", book_data=row_data, parent=self)
             if dlg.exec():
-                p = dlg.get_payload()
-                self.settings.update_digital_book_archive_meta(
-                    file_path=row_data["file_path"],
-                    title=p["title"],
-                    author=p["author"],
-                    publisher=p["publisher"],
-                    status=p["status"],
-                    current_page_1based=p["current_page"],
-                    total_pages=row_data["total_pages"],
-                    reading_list=p["reading_list"],
-                    finished_date=p["finished_date"],
-                )
                 self.refresh_data()
                 self.archive_modified.emit()
 

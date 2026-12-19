@@ -1,5 +1,6 @@
 import os
 import sys
+import time
 import subprocess
 from PySide6.QtWidgets import (
     QCheckBox, QSizePolicy,
@@ -555,6 +556,7 @@ class SpotlightContinueCard(QWidget):
 
 
 class LibraryView(LibraryActions, QWidget):
+    SORT_MODES = ("recent", "newest", "oldest", "title", "author", "progress", "size")
     book_selected = Signal(str)
     open_archive_requested = Signal()
     open_stats_requested = Signal()
@@ -570,10 +572,16 @@ class LibraryView(LibraryActions, QWidget):
 
         self.thread_pool = QThreadPool.globalInstance()
         self.active_worker = None
+        self._reusable = {}
+        self._refresh_covers = set()
         self.all_books = []
         self.cards = []
         self.sections = []
         self.current_filter = "all"
+        self._new_sort = False
+        self._expiry = QTimer(self)
+        self._expiry.setSingleShot(True)
+        self._expiry.timeout.connect(self._expire_new_books)
         self.collection_items = {}
         self.selected_paths = set()
         self.selection_anchor = None
@@ -684,6 +692,7 @@ class LibraryView(LibraryActions, QWidget):
             "all": "sidebar.all_books",
             "favorites": "sidebar.favorites",
             "reading": "sidebar.reading",
+            "new": "sidebar.new",
             "unread": "sidebar.unread",
             "finished": "sidebar.finished",
         }
@@ -691,6 +700,7 @@ class LibraryView(LibraryActions, QWidget):
             ("all", "library"),
             ("favorites", "star"),
             ("reading", "clock"),
+            ("new", "plus"),
             ("unread", "book-open"),
             ("finished", "check-circle"),
         ]
@@ -737,6 +747,8 @@ class LibraryView(LibraryActions, QWidget):
         self.btn_scan.setObjectName("GhostBtn")
         self.btn_scan.setToolTip(t("sidebar.scan_tooltip"))
         self.btn_scan.clicked.connect(self.manual_scan)
+        self.btn_scan.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.btn_scan.customContextMenuRequested.connect(self._scan_options)
 
         fc_layout.addLayout(folder_header)
         fc_layout.addWidget(self.btn_scan)
@@ -807,9 +819,8 @@ class LibraryView(LibraryActions, QWidget):
 
         self.sort_combo = ModernComboBox()
         self.sort_combo.setMaximumWidth(220)
-        self.sort_combo.addItem(t("library.sort.recent"), "recent")
-        self.sort_combo.addItem(t("library.sort.title"), "title")
-        self.sort_combo.addItem(t("library.sort.progress"), "progress")
+        for mode in self.SORT_MODES:
+            self.sort_combo.addItem(t("library.sort." + mode), mode)
         saved_sort = self.settings.get("sort_by", "recent")
         sort_idx = self.sort_combo.findData(saved_sort)
         if sort_idx >= 0:
@@ -913,6 +924,24 @@ class LibraryView(LibraryActions, QWidget):
         self.scroll.setWidget(scroll_inner)
         c_layout.addLayout(top_bar)
         c_layout.addLayout(view_options)
+        self.scan_notice = QFrame()
+        self.scan_notice.setObjectName("BulkBar")
+        notice_layout = QHBoxLayout(self.scan_notice)
+        notice_layout.setContentsMargins(12, 5, 8, 5)
+        self.scan_result = QLabel()
+        self.scan_result.setWordWrap(True)
+        notice_layout.addWidget(self.scan_result, 1)
+        dismiss = QPushButton()
+        dismiss.setObjectName("IconToolBtn")
+        dismiss.setIcon(load_svg_icon("close"))
+        dismiss.setFixedSize(30, 28)
+        dismiss.clicked.connect(self.scan_notice.hide)
+        notice_layout.addWidget(dismiss)
+        self.notice_timer = QTimer(self)
+        self.notice_timer.setSingleShot(True)
+        self.notice_timer.timeout.connect(self.scan_notice.hide)
+        self.scan_notice.hide()
+        c_layout.addWidget(self.scan_notice)
         c_layout.addWidget(self.bulk_bar)
         c_layout.addWidget(self.scroll)
         self.drop_hint = QLabel(t("library.drop"), self)
@@ -982,9 +1011,8 @@ class LibraryView(LibraryActions, QWidget):
 
         self.lbl_view_title.setText(t(self.nav_key_to_i18n.get(self.current_filter, "sidebar.all_books")))
         self.search_input.setPlaceholderText(t("library.search_placeholder"))
-        self.sort_combo.setItemText(0, t("library.sort.recent"))
-        self.sort_combo.setItemText(1, t("library.sort.title"))
-        self.sort_combo.setItemText(2, t("library.sort.progress"))
+        for i, mode in enumerate(self.SORT_MODES):
+            self.sort_combo.setItemText(i, t("library.sort." + mode))
 
         self.no_matches.setText(t("library.no_matches"))
         self.hero_card.retranslate_ui()
@@ -1106,6 +1134,7 @@ class LibraryView(LibraryActions, QWidget):
             return
         menu = QMenu(self)
         act_scan = menu.addAction(t("library.ctx.scan"))
+        act_full = menu.addAction(t("library.full_scan"))
         act_rename = menu.addAction(t("library.ctx.rename"))
         sub_state = t("library.ctx.subfolders_on") if lib.get("include_subfolders") else t("library.ctx.subfolders_off")
         act_sub = menu.addAction(sub_state)
@@ -1113,9 +1142,10 @@ class LibraryView(LibraryActions, QWidget):
         act_remove = menu.addAction(t("library.ctx.remove"))
 
         chosen = menu.exec(global_pos)
-        if chosen == act_scan:
-            self._select_library(lib_id)
-            self.scan_libraries([lib])
+        if chosen in (act_scan, act_full):
+            if self.settings.get_active_library_id() != lib_id:
+                self._select_library(lib_id)
+            self.scan_libraries([lib], full=chosen == act_full)
         elif chosen == act_rename:
             dlg = RenameLibraryDialog(lib["name"], self)
             if dlg.exec() and dlg.new_name:
@@ -1147,18 +1177,26 @@ class LibraryView(LibraryActions, QWidget):
             self._rebuild_libraries_sidebar()
             self.scan_libraries(added_libs)
 
-    def manual_scan(self):
+    def _scan_options(self, pos):
+        menu = QMenu(self)
+        quick = menu.addAction(t("library.ctx.scan"))
+        full = menu.addAction(t("library.full_scan"))
+        choice = menu.exec(self.btn_scan.mapToGlobal(pos))
+        if choice in (quick, full):
+            self.manual_scan(full=choice == full)
+
+    def manual_scan(self, *, full=False):
         active_id = self.settings.get_active_library_id()
         if active_id == "files" or not self.settings.get_libraries():
             self._choose_files()
             return
         libs = self.settings.get_libraries()
         if active_id == "all":
-            self.scan_libraries(libs)
+            self.scan_libraries(libs, full=full)
         else:
             lib = self.settings.get_library(active_id)
             if lib:
-                self.scan_libraries([lib])
+                self.scan_libraries([lib], full=full)
 
     def _clear_sections(self):
         for card in self.cards:
@@ -1172,12 +1210,13 @@ class LibraryView(LibraryActions, QWidget):
             if item.widget():
                 item.widget().deleteLater()
 
-    def scan_libraries(self, target_libs: list, *, collection_id=None):
+    def scan_libraries(self, target_libs: list, *, collection_id=None, full=False):
         if not target_libs or self.active_worker:
             return
 
         self._end_selection()
-        self._clear_sections()
+        self.scan_notice.hide()
+        self._scan_results = {}
         self._import_summary = None
         self._import_target = collection_id or self.current_filter
         self.view_switch.setEnabled(False)
@@ -1199,17 +1238,17 @@ class LibraryView(LibraryActions, QWidget):
         self.lbl_book_count.setText(t("sidebar.scanning"))
         self.btn_scan.setEnabled(False)
 
-        self.hero_card.hide()
-        self.empty_state.hide()
-        self.sections_container.hide()
-        self.no_matches.hide()
-        self.buffering_view.start()
+        if not self.all_books:
+            self.empty_state.hide()
+            self.no_matches.hide()
+            self.buffering_view.start()
 
         worker = MultiLibraryScanWorker(
             target_libs,
             self.pdf_service,
             self.render_service,
-            self.cache_service
+            self.cache_service,
+            full=full, known_books=self.settings.get_books_for_library("all"),
         )
         worker.signals.library_started.connect(self.buffering_view.set_library_context)
         worker.signals.progress.connect(self.buffering_view.update_progress)
@@ -1231,14 +1270,23 @@ class LibraryView(LibraryActions, QWidget):
                     self.active_format = "all"
 
             return
-        self.settings.update_library_books(lib_id, books_meta)
-        if lib_id in self.lib_nav_items:
-            self.lib_nav_items[lib_id].set_count(len(books_meta))
-        if self.all_libs_item is not None:
-            self.all_libs_item.set_count(len(self.settings.get_books_for_library("all")))
+        self._scan_results[lib_id] = books_meta
 
     def _on_all_libs_scanned(self, skipped=0):
+        worker = self.active_worker
         self.active_worker = None
+        # Ignore stale results for entries removed or relinked while the worker ran.
+        for lib in worker.libraries:
+            lid = lib["id"]
+            if lid not in self._scan_results:
+                continue
+            live = self.settings.get_library(lid)
+            if not live or live["books"] != lib["books"]:
+                self._scan_results.pop(lid)
+                skipped += 1
+        changed = self.settings.commit_scan(self._scan_results)
+        save_failed = bool(self._scan_results) and not changed
+        self._scan_results.clear()
         self.buffering_view.stop()
         self.btn_scan.setEnabled(True)
         self.btn_new_collection.setEnabled(True)
@@ -1248,13 +1296,26 @@ class LibraryView(LibraryActions, QWidget):
         self.view_switch.setEnabled(True)
         self.btn_add_file.setEnabled(True)
         self.btn_add_lib.setEnabled(True)
-        self._rebuild_libraries_sidebar()
-        self._load_active_library_catalog()
+        if (changed or worker.refreshed or self._import_summary is not None
+                or self._catalog_scope != self.settings.get_active_library_id()):
+            self._rebuild_libraries_sidebar()
+            self._load_active_library_catalog(reuse=True, refreshed=worker.refreshed)
+        else:
+            self._update_folder_card_labels()
+            self.empty_state.setVisible(not self.all_books)
+            self.btn_select.setEnabled(bool(self._visible_paths()))
         if self._import_summary is not None:
             added, existing = self._import_summary
             self.lbl_view_subtitle.setText(t("library.added", added=added, existing=existing, skipped=skipped))
-        elif skipped:
+        elif worker.libraries[0]["id"] == "files":
             self.lbl_view_subtitle.setText(t("library.skipped", count=skipped))
+        else:
+            counts = dict(worker.counts, skipped=skipped)
+            summary = [t("library.scan_result")]
+            summary.extend(t("library.scan." + key, count=value) for key, value in counts.items() if value)
+            self.scan_result.setText(t("library.scan_failed") if save_failed else "  ·  ".join(summary))
+            self.scan_notice.show()
+            self.notice_timer.start(12000)
 
     def _update_folder_card_labels(self):
         active_id = self.settings.get_active_library_id()
@@ -1303,7 +1364,8 @@ class LibraryView(LibraryActions, QWidget):
         state = self.settings.get_book_state(file_path)
         is_fav = self.settings.is_favorite(file_path)
 
-        card = BookCard(meta, pixmap, state, is_fav, list_mode=self.list_mode)
+        card = BookCard(meta, pixmap, state, is_fav, list_mode=self.list_mode,
+                        new_days=self.settings.get("new_book_days", 14))
         card.selection_requested.connect(self._select_path)
         card.collections_requested.connect(self._card_collections)
         card.setParent(parent_widget)
@@ -1319,6 +1381,32 @@ class LibraryView(LibraryActions, QWidget):
         return card
 
     def _build_section_block(self, books_meta: list, header_title: str = "", folder_path: str = ""):
+        key = (header_title, folder_path)
+        section = self._reusable.pop(key, None)
+        if section:
+            old = {card.file_path: card for card in section["all_cards"]}
+            cards = []
+            host = section["grid"].parentWidget()
+            for book in books_meta:
+                path = book["file_path"]
+                card = old.pop(path, None)
+                if card and (card.meta != book or path in self._refresh_covers):
+                    card.hide()
+                    card.deleteLater()
+                    card = None
+                if card:
+                    self.cards.append(card)
+                else:
+                    card = self._create_card_widget(book, host)
+                cards.append(card)
+            for card in old.values():
+                card.hide()
+                card.deleteLater()
+            section["all_cards"] = cards
+            self.sections_layout.addWidget(section["block"])
+            self.sections.append(section)
+            return
+
         block = QWidget()
         set_style(block, "background: transparent;")
         b_layout = QVBoxLayout(block)
@@ -1342,6 +1430,7 @@ class LibraryView(LibraryActions, QWidget):
 
         self.sections_layout.addWidget(block)
         self.sections.append({
+            "key": key,
             "block": block,
             "header": header,
             "grid": grid,
@@ -1349,12 +1438,21 @@ class LibraryView(LibraryActions, QWidget):
             "visible_cards": list(sec_cards),
         })
 
-    def _load_active_library_catalog(self):
-        self._clear_sections()
+    def _load_active_library_catalog(self, *, reuse=False, refreshed=()):
+        if reuse:
+            self._refresh_covers = refreshed
+            self._reusable = {section["key"]: section for section in self.sections}
+            for section in self.sections:
+                self.sections_layout.removeWidget(section["block"])
+            self.cards = []
+            self.sections = []
+        else:
+            self._clear_sections()
         self._sync_active_filter()
 
         active_id = self.settings.get_active_library_id()
         libs = self.settings.library_sources()
+        self._catalog_scope = active_id
         self.all_books = self.settings.get_books_for_library(active_id)
 
         mode = self._sync_grouping(active_id == "all" and len(libs) > 1)
@@ -1387,6 +1485,11 @@ class LibraryView(LibraryActions, QWidget):
         elif self.all_books:
             self._build_section_block(self.all_books)
 
+        for section in self._reusable.values():
+            section["block"].hide()
+            section["block"].deleteLater()
+        self._reusable.clear()
+        self._refresh_covers = set()
         count = len(self.all_books)
         self._update_folder_card_labels()
         self.sections_container.show()
@@ -1404,7 +1507,22 @@ class LibraryView(LibraryActions, QWidget):
         if self.current_filter == "favorites":
             self._apply_filters()
 
+    def _expire_new_books(self):
+        for card in self.cards:
+            if card.lbl_badge.text() == t("card.new") and not card.is_recently_added:
+                card.update_state(card.book_state)
+        self._update_sidebar_counts()
+        if self.current_filter == "new":
+            self._apply_filters()
+
     def _update_sidebar_counts(self):
+        now = time.time()
+        days = self.settings.get("new_book_days", 14)
+        expiries = [b["added_at"] + days * 86400 for b in self.all_books if BookCard.in_new_window(b, days, now)]
+        self._expiry.stop()
+        if expiries:
+            self._expiry.start(max(1000, min(86400000, int((min(expiries) - now) * 1000) + 1)))
+        self.nav_items_map["new"].set_count(len(expiries))
         total_all = len(self.all_books)
         favorites = 0
         reading = 0
@@ -1548,12 +1666,14 @@ class LibraryView(LibraryActions, QWidget):
         self._apply_filters()
 
     def _on_sort_changed(self):
-        self.settings.set("sort_by", self.sort_combo.currentData())
+        if self.current_filter != "new":
+            self.settings.set("sort_by", self.sort_combo.currentData())
         self._apply_filters()
 
     def _apply_filters(self):
         query = search_key(self.search_input.text().strip())
         sort_by = self.sort_combo.currentData()
+        now = time.time()
         matches = {"pdf": set(), "epub": set()}
         collection = self.settings.collection(self.current_filter)
         members = set(collection["paths"]) if collection else None
@@ -1567,6 +1687,9 @@ class LibraryView(LibraryActions, QWidget):
                 status = self._reading_status(st, total)
 
                 if members is not None and card.file_path not in members:
+                    card.hide()
+                    continue
+                if self.current_filter == "new" and not BookCard.in_new_window(meta, card.new_days, now):
                     card.hide()
                     continue
                 if status == "finished" and self.hide_completed.isChecked() and self.current_filter != "finished":
@@ -1596,6 +1719,15 @@ class LibraryView(LibraryActions, QWidget):
 
             if sort_by == "title":
                 filtered.sort(key=lambda c: sort_key(c.display_title))
+            elif sort_by == "author":
+                filtered.sort(key=lambda c: (not c.display_author, sort_key(c.display_author),
+                                             sort_key(c.display_title)))
+            elif sort_by in ("newest", "oldest"):
+                direction = -1 if sort_by == "newest" else 1
+                filtered.sort(key=lambda c: (not c.meta.get("added_at"),
+                                             direction * (c.meta.get("added_at") or 0)))
+            elif sort_by == "size":
+                filtered.sort(key=lambda c: c.meta.get("file_size", -1), reverse=True)
             elif sort_by == "progress":
                 filtered.sort(
                     key=lambda c: c.book_state.get("page", 0) / max(1, c.meta["total_pages"]),
@@ -1631,16 +1763,25 @@ class LibraryView(LibraryActions, QWidget):
 
         for sec in self.sections:
             grid = sec["grid"]
-            while grid.count():
-                grid.takeAt(0)
-
             spacing = grid.horizontalSpacing()
             if spacing < 0:
                 spacing = 20
             cell_w = BookCard.CARD_W + spacing
             cols = 1 if self.list_mode else max(1, (vp_w + spacing) // cell_w)
 
-            for idx, card in enumerate(sec["visible_cards"]):
+            visible = sec["visible_cards"]
+            start = 0
+            if sec.get("cols") == cols:
+                for before, after in zip(sec.get("placed", ()), visible):
+                    if before is not after:
+                        break
+                    start += 1
+            while grid.count() > start:
+                grid.takeAt(grid.count() - 1)
+            sec["cols"] = cols
+            sec["placed"] = visible
+            for idx in range(start, len(visible)):
+                card = visible[idx]
                 row, col = divmod(idx, cols)
                 grid.addWidget(card, row, col)
                 card.show()
@@ -1675,7 +1816,7 @@ class LibraryView(LibraryActions, QWidget):
             "file_path": file_path,
             "title": (st.get("title") or res_title or os.path.basename(file_path)).strip(),
             "author": (st.get("author") or res_author or "").strip(),
-            "publisher": (st.get("publisher") or "").strip(),
+            "publisher": (st.get("publisher") or meta.get("publisher") or "").strip(),
             "status": status,
             "current_page": cur_page,
             "total_pages": total,
@@ -1685,16 +1826,4 @@ class LibraryView(LibraryActions, QWidget):
 
         dlg = ArchiveBookDialog(self.settings, mode="edit_digital", book_data=book_data, parent=self)
         if dlg.exec():
-            p = dlg.get_payload()
-            self.settings.update_digital_book_archive_meta(
-                file_path=file_path,
-                title=p["title"],
-                author=p["author"],
-                publisher=p["publisher"],
-                status=p["status"],
-                current_page_1based=p["current_page"],
-                total_pages=total,
-                reading_list=p["reading_list"],
-                finished_date=p["finished_date"],
-            )
             self.reload_all_from_settings()

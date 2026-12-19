@@ -5,6 +5,7 @@ import threading
 from config.formats import book_format
 from services.epub_service import EpubLayout, has_protected_content, open_epub
 import fitz  # PyMuPDF
+from services.pdf_metadata import publisher_from_pdf
 
 
 class DocumentOpenError(Exception):
@@ -184,6 +185,7 @@ class DocumentService:
         with cls._open_checked(file_path) as doc:
             meta = doc.metadata or {}
             total_pages = len(doc)
+            publisher = publisher_from_pdf(doc) if doc.is_pdf else ""
 
         title, author = cls._parse_title_and_author(meta, file_path)
 
@@ -193,5 +195,6 @@ class DocumentService:
             "format": book_format(file_path),
             "title": title,
             "author": author,
+            "publisher": publisher,
             "total_pages": total_pages,
         }
