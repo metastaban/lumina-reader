@@ -6,6 +6,7 @@ from config.formats import book_format
 from services.epub_service import EpubLayout, has_protected_content, open_epub
 import fitz  # PyMuPDF
 from services.pdf_metadata import publisher_from_pdf
+from services.book_links import page_links, preview_text
 
 
 class DocumentOpenError(Exception):
@@ -108,6 +109,21 @@ class DocumentService:
                 return []
             page = self.doc.load_page(page_num)
             return page.get_text("words", sort=True)
+
+    def get_page_links(self, page, words):
+        with self.lock:
+            try:
+                return page_links(self.doc, page, words) if self.doc else []
+            except Exception:
+                # Broken optional link dictionaries must not prevent reading.
+                return []
+
+    def link_preview(self, link):
+        with self.lock:
+            try:
+                return preview_text(self.doc, link) if self.doc else ""
+            except Exception:
+                return ""  # Fall back to the resolved document location.
 
     def get_toc(self):
         with self.lock:

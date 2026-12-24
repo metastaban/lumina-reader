@@ -9,10 +9,16 @@ class ReadingSession:
         self._page_seconds = 0.0
         self._counted_pages = set()
         self._seconds = 0.0
+        self._listening = False
+        self._audio_seconds = 0.0
         self._pages = 0
 
     def _sample(self, now):
         if self._sample_at is None:
+            return
+        if self._listening:
+            self._audio_seconds += max(0, now - self._sample_at)
+            self._sample_at = now
             return
         active_until = self._last_input_at + self.IDLE_TIMEOUT
         elapsed = max(0.0, min(now, active_until) - self._sample_at)
@@ -25,6 +31,17 @@ class ReadingSession:
             unread = self._visible_pages - self._counted_pages
             self._counted_pages.update(unread)
             self._pages += len(unread)
+
+    def set_listening(self, active, now):
+        self._sample(now)
+        self._listening = active
+        self._last_input_at = now
+
+    def take_listening(self, now):
+        self._sample(now)
+        seconds = int(self._audio_seconds)
+        self._audio_seconds -= seconds
+        return seconds
 
     def resume(self, now):
         if self._sample_at is None:

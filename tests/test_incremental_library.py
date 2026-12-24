@@ -207,9 +207,10 @@ class IncrementalLibraryTests(unittest.TestCase):
         self.assertEqual(v._visible_paths(), [third])
         self.assertEqual(SettingsManager().get("new_book_days"), 7)
         v._set_filter("all")
-        for mode, expected in (("oldest", [self.pdf, second, third]), ("newest", [third, second, self.pdf])):
-            v.sort_combo.setCurrentIndex(v.sort_combo.findData(mode))
-            self.assertEqual(v._visible_paths(), expected)
+        v.sort_combo.setCurrentIndex(v.sort_combo.findData("added"))
+        self.assertEqual(v._visible_paths(), [third, second, self.pdf])
+        v.btn_direction.click()
+        self.assertEqual(v._visible_paths(), [self.pdf, second, third])
 
     def test_background_scan_reuses_cards_and_dialog_writes_pdf(self):
         self.scan()

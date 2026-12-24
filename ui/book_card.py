@@ -151,7 +151,7 @@ class BookCard(QFrame):
 
     DRAG_TYPE = "application/x-lumina-book"
     CARD_W = 196
-    CARD_H = 354
+    CARD_H = 380
     INNER_W = 172
 
     def __init__(self, meta: dict, cover_pixmap: QPixmap, book_state: dict, is_favorite: bool = False, *, list_mode=False, new_days=14):
@@ -273,12 +273,13 @@ class BookCard(QFrame):
         # 2. Title with room for two lines
         self.lbl_title = QLabel()
         self.lbl_title.setObjectName("CardTitle")
-        self.lbl_title.setFixedHeight(36)
+        self.lbl_title.setTextFormat(Qt.PlainText)
         self.lbl_title.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         self.lbl_title.setContextMenuPolicy(Qt.NoContextMenu)
         title_font = QFont(font_family(True), 9, QFont.DemiBold)
         title_font.setPixelSize(12)
         self.lbl_title.setFont(title_font)
+        self.lbl_title.setFixedHeight(2 * QFontMetrics(title_font).lineSpacing() + 3)
         self.lbl_title.setText(self._elide_two_lines(self.display_title, title_font, self.INNER_W))
 
         tooltip_text = f"{self.display_title}\n{self.display_author}" if self.display_author else self.display_title
@@ -286,13 +287,14 @@ class BookCard(QFrame):
 
         # 3. Author
         self.lbl_author = QLabel()
-        self.lbl_author.setFixedHeight(17)
-        self.lbl_author.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.lbl_author.setTextFormat(Qt.PlainText)
+        self.lbl_author.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         self.lbl_author.setContextMenuPolicy(Qt.NoContextMenu)
         set_style(self.lbl_author, "color: #8E929F; font-size: 11px; font-weight: 400;")
+        self.lbl_author.ensurePolished()
         author_fm = QFontMetrics(self.lbl_author.font())
-        elided_author = author_fm.elidedText(self.display_author, Qt.ElideRight, self.INNER_W) if self.display_author else ""
-        self.lbl_author.setText(elided_author)
+        self.lbl_author.setFixedHeight(author_fm.lineSpacing() * 2 + 3)
+        self.lbl_author.setText(self._elide_two_lines(self.display_author, self.lbl_author.font(), self.INNER_W))
         if self.display_author:
             self.lbl_author.setToolTip(self.display_author)
 

@@ -203,7 +203,7 @@ class LibrarySectionHeader(QFrame):
     def __init__(self, library_name: str, folder_path: str = "", parent=None):
         super().__init__(parent)
         set_style(self, "background: transparent;")
-        self.setFixedHeight(34)
+        self.setMinimumHeight(34)
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(2, 4, 4, 4)
@@ -220,6 +220,9 @@ class LibrarySectionHeader(QFrame):
         set_icon_label(icon_box, load_svg_icon("folder", "#60A5FA", 13), 13)
 
         self.lbl_name = QLabel(library_name)
+        self.lbl_name.setTextFormat(Qt.PlainText)
+        self.lbl_name.setWordWrap(True)
+        self.lbl_name.setToolTip(library_name)
         set_style(self.lbl_name, "font-size: 15px; font-weight: 700; color: #F1F5F9; letter-spacing: -0.2px;")
         if folder_path:
             self.lbl_name.setToolTip(folder_path)
@@ -268,7 +271,8 @@ class SpotlightContinueCard(QWidget):
         self._last_lib_name = ""
 
         self.setCursor(QCursor(Qt.PointingHandCursor))
-        self.setFixedHeight(162)
+        self.setMinimumHeight(162)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         self._build_ui()
 
     def _build_ui(self):
@@ -445,10 +449,13 @@ class SpotlightContinueCard(QWidget):
         percent = max(1, int(((page + 1) / total) * 100))
 
         title, author = BookCard._resolve_title_author(meta)
+        self.lbl_title.setTextFormat(Qt.PlainText)
         self.lbl_title.setText(title)
+        self.lbl_title.setToolTip(title)
 
         if library_name:
-            self.lbl_lib_pill.setText(library_name)
+            self.lbl_lib_pill.setText(self.lbl_lib_pill.fontMetrics().elidedText(library_name, Qt.ElideRight, 155))
+            self.lbl_lib_pill.setToolTip(library_name)
             self.lbl_lib_pill.show()
         else:
             self.lbl_lib_pill.hide()
@@ -464,7 +471,9 @@ class SpotlightContinueCard(QWidget):
 
         page_str = f"Sayfa {page + 1} / {total}" if is_tr else f"Page {page + 1} / {total}"
         parts = [p for p in (author, page_str, time_str) if p]
+        self.lbl_meta.setTextFormat(Qt.PlainText)
         self.lbl_meta.setText("  •  ".join(parts))
+        self.lbl_meta.setToolTip(self.lbl_meta.text())
 
         self.progress_bar.setValue(percent)
         self.lbl_percent.setText(f"%{percent}")
@@ -556,7 +565,7 @@ class SpotlightContinueCard(QWidget):
 
 
 class LibraryView(LibraryActions, QWidget):
-    SORT_MODES = ("recent", "newest", "oldest", "title", "author", "progress", "size")
+    SORT_MODES = ("recent", "added", "title", "author", "pages", "progress", "size")
     book_selected = Signal(str)
     open_archive_requested = Signal()
     open_stats_requested = Signal()
@@ -732,6 +741,8 @@ class LibraryView(LibraryActions, QWidget):
         folder_meta_col = QVBoxLayout()
         folder_meta_col.setSpacing(1)
         self.lbl_folder_name = QLabel(t("sidebar.no_library"))
+        self.lbl_folder_name.setWordWrap(True)
+        self.lbl_folder_name.setTextFormat(Qt.PlainText)
         set_style(self.lbl_folder_name, "font-size: 12.5px; font-weight: 600; color: #F1F5F9;")
         self.lbl_book_count = QLabel(t("sidebar.books_indexed", count=0))
         set_style(self.lbl_book_count, "font-size: 11px; color: #64748B;")
@@ -803,6 +814,7 @@ class LibraryView(LibraryActions, QWidget):
         self.lbl_view_subtitle = QLabel("")
         self.lbl_view_subtitle.setObjectName("PageDescription")
         self.lbl_view_subtitle.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.lbl_view_subtitle.setWordWrap(True)
         title_col.addWidget(self.lbl_view_title)
         title_col.addWidget(self.lbl_view_subtitle)
 
@@ -821,11 +833,21 @@ class LibraryView(LibraryActions, QWidget):
         self.sort_combo.setMaximumWidth(220)
         for mode in self.SORT_MODES:
             self.sort_combo.addItem(t("library.sort." + mode), mode)
+        self.sort_directions = dict(self.settings.get("sort_directions", {}))
         saved_sort = self.settings.get("sort_by", "recent")
+        if saved_sort in ("newest", "oldest"):
+            self.sort_directions.setdefault("added", saved_sort == "newest")
+            saved_sort = "added"
         sort_idx = self.sort_combo.findData(saved_sort)
         if sort_idx >= 0:
             self.sort_combo.setCurrentIndex(sort_idx)
         self.sort_combo.currentIndexChanged.connect(self._on_sort_changed)
+        self.btn_direction = QPushButton()
+        self.btn_direction.setFixedSize(36, 34)
+        self.btn_direction.setObjectName("IconToolBtn")
+        self.btn_direction.setCursor(Qt.PointingHandCursor)
+        self.btn_direction.clicked.connect(self._reverse_sort)
+        self._sync_direction()
 
         self.group_combo = ModernComboBox()
         self.group_combo.setMaximumWidth(215)
@@ -842,6 +864,7 @@ class LibraryView(LibraryActions, QWidget):
         top_bar.addWidget(self.format_filter)
         view_options = QHBoxLayout()
         view_options.addWidget(self.sort_combo)
+        view_options.addWidget(self.btn_direction)
         view_options.addWidget(self.group_combo)
         view_options.addWidget(self.hide_completed)
         view_options.addStretch()
@@ -994,6 +1017,7 @@ class LibraryView(LibraryActions, QWidget):
 
     def retranslate_ui(self):
         self._translate_library_actions()
+        self._show_direction()
         self.drop_hint.setText(t("library.drop"))
         self.libs_header.set_title(t("sidebar.library_section"))
         self.btn_add_lib.setText(f" {t('sidebar.add')}")
@@ -1665,10 +1689,64 @@ class LibraryView(LibraryActions, QWidget):
         self._update_hero_card()
         self._apply_filters()
 
+    def _sync_direction(self):
+        mode = self.sort_combo.currentData()
+        default_desc = mode in ("recent", "added", "progress", "size")
+        self.descending = self.sort_directions.get(mode, default_desc)
+        self._show_direction()
+
+    def _show_direction(self):
+        self.btn_direction.setIcon(load_svg_icon("sort-down" if self.descending else "sort-up"))
+        label = t("library.sort.desc" if self.descending else "library.sort.asc")
+        self.btn_direction.setToolTip(label)
+        self.btn_direction.setAccessibleName(label)
+
+    def _reverse_sort(self):
+        self.descending = not self.descending
+        self.sort_directions[self.sort_combo.currentData()] = self.descending
+        self.settings.set("sort_directions", dict(self.sort_directions))
+        self._show_direction()
+        self._apply_filters()
+
     def _on_sort_changed(self):
         if self.current_filter != "new":
             self.settings.set("sort_by", self.sort_combo.currentData())
+        self._sync_direction()
         self._apply_filters()
+
+    def _sort_cards(self, cards, mode):
+        def value(card):
+            meta, state = card.meta, card.book_state
+            if mode == "author":
+                return sort_key(card.display_author) if card.display_author.strip() else None
+            if mode == "title":
+                return sort_key(card.display_title)
+            if mode == "pages":
+                return meta.get("total_pages") or None
+            if mode == "size":
+                return meta.get("file_size")
+            if mode == "added":
+                return meta.get("added_at") or None
+            if mode == "progress":
+                total = max(1, meta["total_pages"])
+                status = self._reading_status(state, total)
+                if status == "finished":
+                    return 1
+                return (state.get("page", 0) + 1) / total if status == "reading" else 0
+            return state.get("last_opened") or None
+
+        known, unknown = [], []
+        for card in cards:
+            key = value(card)
+            if key is None:
+                unknown.append(card)
+            else:
+                known.append((key, card))
+        if mode == "author":
+            known.sort(key=lambda pair: sort_key(pair[1].display_title))
+            unknown.sort(key=lambda card: sort_key(card.display_title))
+        known.sort(key=lambda pair: pair[0], reverse=self.descending)
+        return [card for _, card in known] + unknown
 
     def _apply_filters(self):
         query = search_key(self.search_input.text().strip())
@@ -1717,25 +1795,7 @@ class LibraryView(LibraryActions, QWidget):
                     continue
                 filtered.append(card)
 
-            if sort_by == "title":
-                filtered.sort(key=lambda c: sort_key(c.display_title))
-            elif sort_by == "author":
-                filtered.sort(key=lambda c: (not c.display_author, sort_key(c.display_author),
-                                             sort_key(c.display_title)))
-            elif sort_by in ("newest", "oldest"):
-                direction = -1 if sort_by == "newest" else 1
-                filtered.sort(key=lambda c: (not c.meta.get("added_at"),
-                                             direction * (c.meta.get("added_at") or 0)))
-            elif sort_by == "size":
-                filtered.sort(key=lambda c: c.meta.get("file_size", -1), reverse=True)
-            elif sort_by == "progress":
-                filtered.sort(
-                    key=lambda c: c.book_state.get("page", 0) / max(1, c.meta["total_pages"]),
-                    reverse=True
-                )
-            else:
-                filtered.sort(key=lambda c: c.book_state.get("last_opened", 0), reverse=True)
-
+            filtered = self._sort_cards(filtered, sort_by)
             sec["visible_cards"] = filtered
             if sec["header"] is not None:
                 sec["header"].set_count(len(filtered))

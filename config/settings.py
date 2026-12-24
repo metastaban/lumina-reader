@@ -85,6 +85,7 @@ class SettingsManager:
             "reading_lists": [default_list],
             "reading_logs": [],
             "yearly_goal": 24,
+            "daily_minutes_goal": 30,
         }
         self.load()
         self._migrate_legacy_library()
@@ -632,7 +633,7 @@ class SettingsManager:
         self.data.setdefault("books", {})[file_path] = state
         diff = max(0, (total - 1) - prev_page)
         if diff > 0:
-            self.log_reading_activity(file_path, "digital", pages_read=diff, seconds=0, autosave=False)
+            self.log_reading_activity(file_path, "digital", pages_read=diff, seconds=0, autosave=False, source="manual")
         if autosave:
             self.save()
 
@@ -759,7 +760,7 @@ class SettingsManager:
             parsed_fin = self.parse_display_date(state.get("finished_date", ""))
             act_iso = parsed_fin.strftime("%Y-%m-%d") if parsed_fin else None
             self.log_reading_activity(
-                file_path, "digital", pages_read=diff, seconds=0, autosave=False, activity_date_iso=act_iso
+                file_path, "digital", pages_read=diff, seconds=0, autosave=False, activity_date_iso=act_iso, source="manual"
             )
 
         return fields if book_format(file_path) == "pdf" else {}
@@ -855,7 +856,7 @@ class SettingsManager:
             parsed_fin = self.parse_display_date(fin_date)
             act_iso = parsed_fin.strftime("%Y-%m-%d") if parsed_fin else None
             self.log_reading_activity(
-                item["id"], "physical", pages_read=cur, seconds=0, autosave=False, activity_date_iso=act_iso
+                item["id"], "physical", pages_read=cur, seconds=0, autosave=False, activity_date_iso=act_iso, source="manual"
             )
 
         if autosave:
@@ -917,7 +918,7 @@ class SettingsManager:
             parsed_fin = self.parse_display_date(fin_date)
             act_iso = parsed_fin.strftime("%Y-%m-%d") if parsed_fin else None
             self.log_reading_activity(
-                book_id, "physical", pages_read=diff, seconds=0, autosave=False, activity_date_iso=act_iso
+                book_id, "physical", pages_read=diff, seconds=0, autosave=False, activity_date_iso=act_iso, source="manual"
             )
 
         if autosave:
@@ -938,6 +939,7 @@ class SettingsManager:
         seconds: int = 0,
         autosave: bool = True,
         activity_date_iso: str = None,
+        source: str = "reading",
     ):
         pages = max(0, int(pages_read))
         secs = max(0, int(seconds))
@@ -947,9 +949,10 @@ class SettingsManager:
         target_date = activity_date_iso or self.today_iso_str()
         logs = self.data.setdefault("reading_logs", [])
 
-        # Keep one log entry per book per day.
+        # Never mix manual corrections, timed reading, playback or legacy totals.
         for entry in reversed(logs):
-            if entry.get("date") == target_date and entry.get("book_ref") == book_ref:
+            if (entry.get("date") == target_date and entry.get("book_ref") == book_ref
+                    and entry.get("book_type") == book_type and entry.get("source") == source):
                 entry["pages"] = int(entry.get("pages", 0)) + pages
                 entry["seconds"] = int(entry.get("seconds", 0)) + secs
                 if autosave:
@@ -959,12 +962,11 @@ class SettingsManager:
         logs.append({
             "date": target_date,
             "book_ref": book_ref,
+            "source": source,
             "book_type": book_type,  # 'digital' | 'physical'
             "pages": pages,
             "seconds": secs,
         })
-        if len(logs) > 5000:
-            self.data["reading_logs"] = logs[-5000:]
         if autosave:
             self.save()
 

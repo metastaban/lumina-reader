@@ -15,6 +15,8 @@ from services.tts_service import TTS_VOICES
 from config.formats import BOOK_EXTENSIONS
 
 FALLBACK_SVGS = {
+    "sort-up": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 20V4M2 8l4-4 4 4M13 6h3M13 12h6M13 18h9"/></svg>',
+    "sort-down": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4v16M2 16l4 4 4-4M13 6h9M13 12h6M13 18h3"/></svg>',
     "grid": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
     "swap": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h17l-4-4M21 17H4l4 4"/></svg>',
     "more": '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>',
@@ -181,8 +183,11 @@ class _ModernComboPopup(QWidget):
             if child.widget():
                 child.widget().deleteLater()
 
-        row_h = 32
+        row_h = max(34, self.fontMetrics().height() + 14)
         max_text_w = 0
+        scrollbar = self.scroll.verticalScrollBar().sizeHint().width() if len(items) > 8 else 0
+        # Card border, row insets, checkmark, spacing and optional scrollbar.
+        overhead = 12 + 20 + 14 + 8 + 6 + scrollbar
         for idx, (label, _) in enumerate(items):
             is_selected = (idx == current_idx)
             btn = QPushButton()
@@ -194,14 +199,16 @@ class _ModernComboPopup(QWidget):
             row_layout.setSpacing(8)
 
             lbl_txt = QLabel(label)
+            lbl_txt.setTextFormat(Qt.PlainText)
             lbl_txt.setAttribute(Qt.WA_TransparentForMouseEvents, True)
             set_style(lbl_txt,
                 f"color: {'#93C5FD' if is_selected else '#CBD5E1'}; "
                 f"font-size: 12.5px; font-weight: {'600' if is_selected else '500'};"
             )
+            lbl_txt.ensurePolished()
             fm = QFontMetrics(lbl_txt.font())
             max_text_w = max(max_text_w, fm.horizontalAdvance(label))
-            lbl_txt.setText(fm.elidedText(label, Qt.ElideMiddle, max(48, max_card_width - 52)))
+            lbl_txt.setText(fm.elidedText(label, Qt.ElideMiddle, max(1, max_card_width - overhead)))
             btn.setAccessibleName(label)
             btn.setToolTip(label)
 
@@ -237,15 +244,18 @@ class _ModernComboPopup(QWidget):
                     }
                 """)
 
+            set_style(btn, btn.property("_luminaStyle") + " QPushButton { padding: 0; }")
             btn.clicked.connect(lambda checked=False, i=idx: self._select_and_close(i))
             self.items_layout.addWidget(btn)
 
         count = max(1, len(items))
         visible_rows = min(count, 8)
         content_h = visible_rows * row_h + max(0, visible_rows - 1) * 2
-        card_w = min(max_card_width, max(min_card_width, max_text_w + 52))
+        card_w = min(max_card_width, max(min_card_width, max_text_w + overhead))
         card_h = content_h + 12
 
+        self.list_host.setMinimumHeight(count * row_h + (count - 1) * 2)
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn if len(items) > 8 else Qt.ScrollBarAlwaysOff)
         self.scroll.setFixedHeight(content_h)
         self.card.setFixedSize(card_w, card_h)
         self.setFixedSize(card_w + 12, card_h + 16)
@@ -313,10 +323,10 @@ class ModernComboBox(QPushButton):
         max_w = 90
         for label, _ in self._items:
             max_w = max(max_w, fm.horizontalAdvance(label))
-        return QSize(max_w + 52, 34)
+        return QSize(max_w + 52, max(34, fm.height() + 16))
 
     def minimumSizeHint(self) -> QSize:
-        return self.sizeHint()
+        return QSize(min(120, self.sizeHint().width()), self.sizeHint().height())
 
     def addItem(self, text: str, userData=None):
         self._items.append((text, userData))
@@ -373,7 +383,13 @@ class ModernComboBox(QPushButton):
         raw = self.currentText()
         avail = max(40, self.width() - 45) if self.width() > 60 else 220
         fm = QFontMetrics(self.font())
-        self.setText(fm.elidedText(raw, Qt.ElideRight, avail))
+        display = fm.elidedText(raw, Qt.ElideRight, avail)
+        self.setText(display.replace("&", "&&"))
+        if raw != display:
+            self.setToolTip(raw)
+        elif self.toolTip() == getattr(self, "_elided_hint", None):
+            self.setToolTip("")
+        self._elided_hint = raw if raw != display else None
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -423,6 +439,9 @@ class ModernComboBox(QPushButton):
         self._popup.move(target_x, target_y)
         self._popup.show()
         self._popup.raise_()
+        current = self._popup.items_layout.itemAt(self._current_index)
+        if current:
+            self._popup.scroll.ensureWidgetVisible(current.widget(), 0, 4)
         self.update()
 
     def _on_popup_chosen(self, idx: int):

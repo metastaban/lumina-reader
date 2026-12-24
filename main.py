@@ -224,6 +224,9 @@ class LuminaApp(QMainWindow):
             self.library_view.btn_select.setChecked(False)
             return
         if self.stack.currentWidget() == self.reader_view:
+            if self.reader_view.footnote.isVisible():
+                self.reader_view.footnote.hide()
+                return
             if self.reader_view.close_book_search_if_open():
                 return
         self._exit_fullscreen()

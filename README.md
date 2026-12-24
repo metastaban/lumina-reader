@@ -2,7 +2,13 @@
 
 Lumina Reader is a Windows desktop app for reading PDFs and DRM-free EPUBs, organizing a personal library, and tracking digital and physical books together. The interface is available in English and Turkish.
 
-## What's new in v1.10.0
+## What's new in v1.11.0
+
+- **Footnote previews.** Click a recognized footnote in an EPUB or PDF to read it without leaving the page. Copy the text or go to the source when you need more context.
+- **Reading trends.** Compare reading time, pages read and books finished with the previous period. Choose a preset or a custom date range, then select a day on the reading calendar for details.
+- **Daily reading goals.** Set a target in minutes alongside your annual book goal. Listening time is shown separately and does not count toward the daily target.
+
+### Library improvements in v1.10.0
 
 - **Faster rescans.** Lumina checks file size and modification time before opening a book. Unchanged books stay on screen while the scan runs, and missing covers can be regenerated separately.
 - **More ways to organize books.** Add individual files, drag and drop books, create collections across folders, and switch between grid and list views.
@@ -42,6 +48,18 @@ The **Theme** tab also lets you swap text and background colors or preserve the 
 
 EPUB text reflows when you resize the window or change typography. The page number in the reader can therefore differ from the one in the library. Lumina uses a fixed reference layout for progress and statistics, and chapter and text positions for bookmarks and annotations. Publisher styling may affect the result. DRM-protected books and interactive EPUB content are not supported.
 
+### Footnotes and internal links
+
+Click a footnote marker to open a preview. Choose **Copy** to copy the note, press **Esc** to dismiss it, or choose **Go to source** to visit the note in the book. Press **Alt + Left** to return after following a link.
+
+Lumina checks the EPUB link and its destination, so it can recognize notes in another chapter or in a paragraph below the note number. In PDFs, previews depend on the text and layout. If Lumina cannot identify a note, the internal link opens its destination instead.
+
+## Reading statistics
+
+Use the activity chart to switch between reading time, pages read and books finished. The calendar shows reading and listening days in blue. Amber marks days with only manual progress, older records or book completions.
+
+Manual page updates and older records with an unknown source appear separately from measured reading. To change your daily reading target or annual book goal, choose **Edit goals**.
+
 ## Library and reading tools
 
 - **Library:** Link multiple folders, optionally scan subfolders, search by title or author, and group by library, author or format. PDF and EPUB editions of the same title keep separate progress and annotations.
@@ -60,7 +78,7 @@ EPUB text reflows when you resize the window or change typography. The page numb
 | Esc in the library | Leave selection mode |
 | F11 | Enter or leave fullscreen |
 | F10 | Show and focus fullscreen controls, or return to reading |
-| Esc in the reader | Close in-book search first, then leave fullscreen |
+| Esc in the reader | Dismiss a footnote preview, close in-book search or leave fullscreen |
 | Ctrl + F | Search the current library, archive or book |
 | Left / Right or Page Up / Page Down | Turn pages when the reading area has focus |
 | Ctrl + mouse wheel or Ctrl + plus/minus | Adjust PDF zoom or EPUB text size |
@@ -72,7 +90,7 @@ EPUB text reflows when you resize the window or change typography. The page numb
 ## Download
 
 1. Open [GitHub Releases](https://github.com/metastaban/lumina-reader/releases).
-2. Download the Windows installer under **Assets**. For v1.10.0, choose `LuminaReader_Setup_v1.10.0.exe`.
+2. Download the Windows installer under **Assets**. For v1.11.0, choose `LuminaReader_Setup_v1.11.0.exe`.
 3. Run the installer and launch Lumina Reader from the Start menu or the optional desktop shortcut.
 
 ## Local data

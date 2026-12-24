@@ -156,10 +156,13 @@ class LibraryActions:
             self.current_filter = "all"
         if self._new_sort != (self.current_filter == "new"):
             self._new_sort = self.current_filter == "new"
-            mode = "newest" if self._new_sort else self.settings.get("sort_by", "recent")
+            mode = "added" if self._new_sort else self.settings.get("sort_by", "recent")
+            if mode in ("oldest", "newest"):
+                mode = "added"
             self.sort_combo.blockSignals(True)
             self.sort_combo.setCurrentIndex(max(0, self.sort_combo.findData(mode)))
             self.sort_combo.blockSignals(False)
+            self._sync_direction()
         self._update_title()
         for key, item in {**self.nav_items_map, **self.collection_items}.items():
             item.set_active(key == self.current_filter)

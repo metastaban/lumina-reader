@@ -62,7 +62,10 @@ def open_epub(path, size=REFERENCE, margins=None, typography=None):
             rules.append(f"margin-{edge}: {value}pt !important;")
             # The default body has its own horizontal inset in addition to @page.
             body.append(f"margin-{edge}: 0 !important;")
-    css = typography_css(typography)
+    # CSS "background: none" on a spacer hr leaves MuPDF’s default black fill.
+    # Override only these invisible separators, preserving their height and other rules.
+    css = "hr.transition, hr.gecis { visibility: hidden !important; background-color: transparent !important; }\n"
+    css += typography_css(typography)
     if rules:
         css += "@page {" + "".join(rules) + "} body {" + "".join(body) + "}"
     width, height, font = size
@@ -197,6 +200,23 @@ class EpubLayout:
         self.size = size
         self.live = ChapterIndex(doc)
         return doc
+
+    def visible_reference_pages(self, pages):
+        """Map all reference pages intersecting the displayed text, not the screen number."""
+        visible = set()
+        for page in pages:
+            chapter, start = self.live.anchor(page)
+            _, local = self.live.doc.location_from_page_number(page)
+            if local + 1 < self.live.doc.chapter_page_count(chapter):
+                _, end = self.live.anchor(page + 1)
+                last = self.reference.page([chapter, max(start, end - 1)])
+            else:
+                last = self.reference.doc.page_number_from_location(
+                    (chapter, self.reference.doc.chapter_page_count(chapter) - 1)
+                )
+            first = self.reference.page([chapter, start])
+            visible.update(range(first, last + 1))
+        return sorted(visible)
 
     def selection(self, page, rects):
         chapter, _ = self.live.anchor(page)

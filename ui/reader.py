@@ -21,6 +21,7 @@ from services.document_service import DocumentOpenError
 from services.reading_session import ReadingSession
 from ui.appearance import AppearancePopover
 from ui.fullscreen import FullscreenBar
+from ui.footnote import FootnotePopup
 from ui.components import (
     load_svg_icon, SelectionToolbar, NoteDialog,
     TtsPlayerBar, SearchOverlayBar, AnnotationCard
@@ -71,6 +72,7 @@ class JumpToPageDialog(QDialog):
 
 
 class PageSheetLabel(QLabel):
+    link_clicked = Signal(object, QPoint)
     text_selected = Signal(object, int, list, str, QPoint)
     selection_cleared = Signal()
     pan_started = Signal(QPoint)
@@ -88,6 +90,12 @@ class PageSheetLabel(QLabel):
         self.page_num = 0
         self.zoom = 1.0
         self.words = []
+        self.links = []
+        self._pressed_link = None
+        self.destination_mark = QFrame(self)
+        self.destination_mark.setStyleSheet("background: rgba(247, 181, 43, 70); border-left: 3px solid #E99A18;")
+        self.destination_mark.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.destination_mark.hide()
         self.highlights = []
         self.is_bookmarked = False
         self.tts_active_rects = []
@@ -112,6 +120,8 @@ class PageSheetLabel(QLabel):
                       words: list, highlights: list, is_bookmarked: bool):
         self.page_num = page_num
         self.zoom = zoom
+        self._pressed_link = None
+        self.destination_mark.hide()
         self.words = words or []
         self.highlights = highlights or []
         self.is_bookmarked = is_bookmarked
@@ -197,6 +207,13 @@ class PageSheetLabel(QLabel):
         self.selected_rects = rects
         self.selected_text = "\n".join(lines_text)
 
+    def _link_at(self, x, y):
+        for link in self.links:
+            l, top, r, bottom = link["rect"]
+            if l - 1 <= x <= r + 1 and top - 1 <= y <= bottom + 1:
+                return link
+        return None
+
     def _hit_test_highlight(self, pdf_x: float, pdf_y: float):
         for hl in reversed(self.highlights):
             for r in hl.get("rects", []):
@@ -227,6 +244,7 @@ class PageSheetLabel(QLabel):
             self._press_pos = event.position().toPoint()
             pdf_x = event.position().x() / max(0.01, self.zoom)
             pdf_y = event.position().y() / max(0.01, self.zoom)
+            self._pressed_link = self._link_at(pdf_x, pdf_y)
             word_idx = self._find_nearest_word(pdf_x, pdf_y, max_dist=8.0)
 
             self.clear_selection(emit=True)
@@ -266,7 +284,9 @@ class PageSheetLabel(QLabel):
             event.accept()
             return
 
-        if self._find_nearest_word(pdf_x, pdf_y, max_dist=6.0) is not None:
+        if self._link_at(pdf_x, pdf_y):
+            self.setCursor(Qt.PointingHandCursor)
+        elif self._find_nearest_word(pdf_x, pdf_y, max_dist=6.0) is not None:
             self.setCursor(Qt.IBeamCursor)
         else:
             self.setCursor(Qt.ArrowCursor)
@@ -279,6 +299,15 @@ class PageSheetLabel(QLabel):
             self._selecting = False
             self._anchor_word_idx = None
 
+            link, self._pressed_link = self._pressed_link, None
+            if (link and not was_selecting
+                    and (event.position().toPoint() - self._press_pos).manhattanLength() < self.DRAG_THRESHOLD_PX):
+                if self._panning:
+                    self._panning = False
+                    self.pan_ended.emit()
+                self.link_clicked.emit(link, event.globalPosition().toPoint())
+                event.accept()
+                return
             if was_selecting:
                 if self.selected_text:
                     self.text_selected.emit(
@@ -1014,6 +1043,9 @@ class ReaderView(QWidget):
         root.addWidget(self.tts_bar)
         root.addWidget(self.bottom_bar_wrap)
 
+        self._link_destination = None
+        self.footnote = FootnotePopup(self)
+        self.footnote.follow.connect(self._follow_link)
         self.popover = AppearancePopover(self.appearance, self)
         self.popover.theme_changed.connect(self._on_theme_changed)
         self.popover.layout_changed.connect(self._on_layout_changed)
@@ -1539,6 +1571,8 @@ class ReaderView(QWidget):
 
     def _on_tts_playback_state(self, state):
         is_playing = (state == QMediaPlayer.PlaybackState.PlayingState)
+        if self._reading_session:
+            self._reading_session.set_listening(is_playing, time.monotonic())
         self.tts_bar.set_playing_state(is_playing)
         if state == QMediaPlayer.PlaybackState.PausedState and self.tts_active:
             self.tts_bar.set_status(t("tts.paused", page=self.tts_reading_page + 1), loading=False)
@@ -1585,6 +1619,7 @@ class ReaderView(QWidget):
     # =========================================================================
     def _create_sheet_label(self):
         sheet = PageSheetLabel()
+        sheet.link_clicked.connect(self._open_link)
         sheet.text_selected.connect(self._on_sheet_text_selected)
         sheet.selection_cleared.connect(self._on_sheet_selection_cleared)
         sheet.pan_started.connect(self.canvas.start_pan)
@@ -1592,6 +1627,39 @@ class ReaderView(QWidget):
         sheet.pan_ended.connect(self.canvas.end_pan)
         sheet.context_menu_requested.connect(self._show_reader_context_menu)
         return sheet
+
+    def _open_link(self, link, position):
+        text = self.pdf_service.link_preview(link)
+        if text:
+            self.footnote.show_note(link, text, position, self.appearance.get("text_color"),
+                                    self.appearance.get("bg_color"))
+        else:
+            self._follow_link(link)
+
+    def _follow_link(self, link):
+        self._remember_location()
+        self._link_destination = link
+        self.canvas.setFocus()
+        if self._spread_start(link["page"]) == self.current_page:
+            self._show_link_destination()
+        else:
+            self.jump_to_page(link["page"], remember=False)
+
+    def _show_link_destination(self):
+        link, self._link_destination = self._link_destination, None
+        if not link:
+            return
+        sheet = self._sheet_for_page(link["page"])
+        if not sheet:
+            return
+        x, y = (max(0, round(v * sheet.zoom)) for v in link["point"])
+        self.page_stage.layout().activate()
+        point = sheet.mapTo(self.page_stage, QPoint(x, y))
+        self.canvas.ensureVisible(point.x(), point.y(), 60, self.canvas.viewport().height() // 3)
+        marker = sheet.destination_mark
+        marker.setGeometry(0, min(sheet.height() - 24, max(0, y - 3)), sheet.width(), 24)
+        marker.show()
+        QTimer.singleShot(1500, marker, marker.hide)
 
     def _apply_reading_surface(self):
         bg_hex = f"#{self.appearance.get('bg_color'):06x}"
@@ -1985,10 +2053,16 @@ class ReaderView(QWidget):
     def _flush_reading_session(self):
         if self._reading_session is None:
             return
-        pages, seconds = self._reading_session.take_activity(time.monotonic())
+        now = time.monotonic()
+        pages, seconds = self._reading_session.take_activity(now)
+        audio = self._reading_session.take_listening(now)
         if pages or seconds:
             self.settings.log_reading_activity(
-                self.current_path, "digital", pages_read=pages, seconds=seconds,
+                self.current_path, "digital", pages_read=pages, seconds=seconds, autosave=not audio,
+            )
+        if audio:
+            self.settings.log_reading_activity(
+                self.current_path, "digital", seconds=audio, source="listening",
             )
 
     def _sync_reading_activity(self, _state=None, *, hiding=False):
@@ -2038,6 +2112,8 @@ class ReaderView(QWidget):
         self._cancel_active_search_worker()
         self._cancel_active_prefetch_workers()
         self.tts_prefetch_cache.clear()
+        self.footnote.hide()
+        self._link_destination = None
         self.current_path = file_path
         self.appearance = appearance
         self.popover.set_book(appearance, self.pdf_service.epub is not None)
@@ -2176,6 +2252,8 @@ class ReaderView(QWidget):
         if size == epub.size and margins == epub.margins and typography == epub.typography:
             self.request_render()
             return
+        self.footnote.hide()
+        self._link_destination = None
         self._cancel_active_prefetch_workers()
         self._cancel_active_search_worker()
         self._search_matches = []
@@ -2353,6 +2431,7 @@ class ReaderView(QWidget):
         lp = self.current_page
         left_words = self._get_words_cached(lp)
         left_hls = self._page_highlights(all_hls, lp)
+        self.lbl_left_page.links = self.pdf_service.get_page_links(lp, left_words)
         self.lbl_left_page.set_page_data(left_px, lp, zoom, left_words, left_hls, lp in bms)
 
         show_dual_canvas = is_dual and not (is_cover_single and lp == 0)
@@ -2362,6 +2441,7 @@ class ReaderView(QWidget):
             rp = lp + 1
             right_words = self._get_words_cached(rp)
             right_hls = self._page_highlights(all_hls, rp)
+            self.lbl_right_page.links = self.pdf_service.get_page_links(rp, right_words)
             self.lbl_right_page.set_page_data(right_px, rp, zoom, right_words, right_hls, rp in bms)
             self.lbl_right_page.show()
             visible_pages.append(rp)
@@ -2370,7 +2450,8 @@ class ReaderView(QWidget):
 
         if self._reading_session:
             if self.pdf_service.epub and visible_pages:
-                visible_pages = [self._reference_page]
+                with self.pdf_service.lock:
+                    visible_pages = self.pdf_service.epub.visible_reference_pages(visible_pages)
             self._reading_session.show_pages(visible_pages, time.monotonic())
         self._apply_search_highlights_to_sheets()
         if not self._fullscreen_scroll or self._fullscreen_scroll[0] != lp:
@@ -2385,6 +2466,8 @@ class ReaderView(QWidget):
 
         if self._fullscreen_scroll:
             self._schedule_fullscreen_scroll()
+        if self._link_destination:
+            QTimer.singleShot(0, self, self._show_link_destination)
         self._queue_neighbor_prefetch(lp, show_dual_canvas)
 
     # -------------------------------------------------------------------------
@@ -2569,6 +2652,8 @@ class ReaderView(QWidget):
     def return_to_previous_location(self):
         if not self._previous_location or not self.current_path:
             return
+        self.lbl_left_page.destination_mark.hide()
+        self.lbl_right_page.destination_mark.hide()
         page, horizontal, vertical = self._previous_location
         self._previous_location = None
         self.btn_previous_location.setEnabled(False)
@@ -2721,6 +2806,8 @@ class ReaderView(QWidget):
         self.back_to_library.emit()
 
     def release_book(self):
+        self.footnote.hide()
+        self._link_destination = None
         self._fullscreen_scroll = None
         self._fs_hud_timer.stop()
         self.fs_bar.hide()

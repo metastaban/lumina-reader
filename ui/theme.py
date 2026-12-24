@@ -256,11 +256,11 @@ def _app_qss():
     }
     QPushButton#PrimaryBtn:disabled { color: @muted; background: @recess; border-color: @border; }
     QPushButton#IconToolBtn, QPushButton#ClusterBtn { padding: 4px; }
-    QLineEdit, QSpinBox, QComboBox, QPlainTextEdit, QTextEdit {
+    QLineEdit, QSpinBox, QDateEdit, QComboBox, QPlainTextEdit, QTextEdit {
         background: @surface; border: 1px solid @border; border-radius: 7px; padding: 6px 9px;
         selection-background-color: @action; selection-color: white;
     }
-    QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QTextEdit:focus, QPlainTextEdit:focus {
+    QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDateEdit:focus, QTextEdit:focus, QPlainTextEdit:focus {
         border-color: @accent;
     }
     QMenu, QComboBox QAbstractItemView, QToolTip {
